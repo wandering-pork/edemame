@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, FileText, Image as ImageIcon, File as FileIcon, ArrowRight, Pause } from 'lucide-react';
+import { Check, FileText, Image as ImageIcon, File as FileIcon, ArrowRight, Pause, Sparkles } from 'lucide-react';
 import { format } from 'date-fns';
 import type { CaseStage, Client, Deadline, Document, Task } from '../../types';
 import { STAGE_META } from '../../lib/caseStage';
@@ -342,9 +342,15 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
               Document checklist
             </CardTitle>
             {checklistRows.length === 0 ? (
-              <div className="text-[12px] text-ink-faint dark:text-plate-ink-faint">
-                No checklist yet.{' '}
-                <LinkButton onClick={onGenerateChecklist}>Generate one</LinkButton>
+              <div className="text-center py-3">
+                <p className="text-[12px] text-ink-faint dark:text-plate-ink-faint">No checklist is generated yet</p>
+                <button
+                  type="button"
+                  onClick={onGenerateChecklist}
+                  className="mt-2.5 inline-flex items-center gap-1.5 text-[12px] font-bold px-3.5 py-1.5 rounded-lg bg-edamame hover:bg-edamame-600 text-white transition-colors"
+                >
+                  <Sparkles size={13} /> Generate
+                </button>
               </div>
             ) : (
               <>

@@ -46,6 +46,24 @@ function bestMatchFor(
 }
 
 /**
+ * The file "Search for a match" offers for an item: the most recently uploaded
+ * Case File with the item's Document Type. Unlike auto-link it doesn't need the
+ * type's Auto-link switch on, because the agent asked for it explicitly.
+ */
+export function findMatchForItem(
+  item: DocumentChecklistItem,
+  documents: Document[],
+): Document | undefined {
+  const code = item.documentTypeCode;
+  if (!code) return undefined;
+  const candidates = documents.filter(d => d.documentTypeCode === code);
+  if (candidates.length === 0) return undefined;
+  return candidates.reduce((newest, d) =>
+    new Date(d.uploadedAt).getTime() > new Date(newest.uploadedAt).getTime() ? d : newest,
+  );
+}
+
+/**
  * Recalculates auto-link for a single item. Returns the item unchanged when
  * nothing applies, so callers can cheaply detect a no-op by identity.
  */
@@ -55,6 +73,15 @@ export function recalcAutoLinkForItem(
   typesByCode: Map<string, DocumentType>,
 ): DocumentChecklistItem {
   if (item.status === 'verified' || item.status === 'waived') return item;
+
+  // The agent unlinked this item by hand: leave it alone. The one exception is a
+  // link whose file has since been deleted, which would otherwise dangle.
+  if (item.autoLinkOverridden) {
+    if (item.linkedDocumentId && !documents.some(d => d.id === item.linkedDocumentId)) {
+      return { ...item, linkedDocumentId: undefined, status: 'pending' };
+    }
+    return item;
+  }
 
   if (item.status === 'linked' && item.linkedDocumentId) {
     const linked = documents.find(d => d.id === item.linkedDocumentId);
@@ -66,6 +93,37 @@ export function recalcAutoLinkForItem(
   if (!match) return item;
   if (item.linkedDocumentId === match.id && item.status === 'linked') return item;
   return { ...item, linkedDocumentId: match.id, status: 'linked' };
+}
+
+/**
+ * The Checklist tab's Refresh button: hand the items you unlinked back to
+ * auto-link, put any "Linked" item that has no file behind it back to Pending,
+ * then run the normal pass. Verified and Waived are never touched. Safe by
+ * construction — a link you made
+ * yourself (dragged in, or a different file than auto-link would pick) is only
+ * re-pointed when it is stale, and a file you've since given another Document
+ * Type no longer matches. So fix the type or link the right file first, then
+ * Refresh. Returns the original array (by identity) when nothing changed.
+ */
+export function refreshAutoLinks(
+  items: DocumentChecklistItem[],
+  documents: Document[],
+  documentTypes: DocumentType[],
+): DocumentChecklistItem[] {
+  const docIds = new Set(documents.map(d => d.id));
+  let changed = false;
+  const released = items.map(item => {
+    // Verified and Waived record a person's decision; nothing here touches them.
+    if (item.status === 'verified' || item.status === 'waived') return item;
+    // "Linked" with no actual file behind it goes back to Pending.
+    const dangling = item.status === 'linked' && (!item.linkedDocumentId || !docIds.has(item.linkedDocumentId));
+    if (!item.autoLinkOverridden && !dangling) return item;
+    changed = true;
+    const { autoLinkOverridden: _released, ...rest } = item;
+    return dangling ? { ...rest, status: 'pending' as const, linkedDocumentId: undefined } : rest;
+  });
+  const relinked = recalcAutoLinks(released, documents, documentTypes);
+  return changed || relinked !== released ? relinked : items;
 }
 
 /**

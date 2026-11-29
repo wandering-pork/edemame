@@ -32,7 +32,7 @@ Opening a case lands you on the **Overview** tab — a one-screen summary of whe
 - **Document checklist** — a donut showing how many of the case's documents are in overall, then
   one progress bar per checklist category showing how many items are verified, linked, pending, or
   waived. Click a category (or **Open**) to open the Document Checklist tab. If the case has no
-  checklist yet, use **Generate one**.
+  checklist yet, the card says **No checklist is generated yet** — click **Generate** to create one.
 - **Recent case files** — the five most recently uploaded files, plus an upload area. Click a file
   to preview it, or **View all files** to open the Case Files tab.
 
@@ -75,7 +75,8 @@ case:
 
 - **Case files** tab: **Compress documents** (the Document Compressor), **Run Crusher** (supported
   subclasses only) and **820 Bundle Builder** (subclass 820 only).
-- **Checklist** tab: **Generate** (the Document Checklist Generator).
+- **Checklist** tab: **Generate** (the Document Checklist Generator) when there's no checklist yet;
+  once there is one, **Re-generate** (replaces it) and **Edit**.
  When you come back to a case, it reopens on the tab you
 were last using.
 

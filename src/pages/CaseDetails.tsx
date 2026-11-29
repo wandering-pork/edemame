@@ -8,6 +8,7 @@ import type { PersonPickerPerson } from '../lib/personPicker';
 import { CaseNotes } from '../components/CaseNotes';
 import { DocumentUpload } from '../components/DocumentUpload';
 import { DocumentList } from '../components/DocumentList';
+import { FloatingMenu } from '../components/FloatingMenu';
 import { PdfPackager } from '../components/PdfPackager';
 import { BundleBuilder820 } from '../components/BundleBuilder820';
 import { DocumentCompressor } from '../components/DocumentCompressor';
@@ -21,11 +22,12 @@ import { EdieButton } from '../components/edie/EdieButton';
 import { CaseOverview } from '../components/case-details/CaseOverview';
 import { currentFocusTask, taskTimeline, checklistBreakdown, suggestQuickActions } from '../lib/caseOverview';
 import { DocumentChecklistGenerator, ADDITIONAL_DOCUMENTS_CATEGORY } from '../components/case-details/DocumentChecklistGenerator';
+import { ChecklistDraftEditor } from '../components/case-details/ChecklistDraftEditor';
 import { DocumentTypePicker, DocumentTypeBadge } from '../components/DocumentTypePicker';
 import { EligibilityAssessmentModal } from '../components/visa-advisor/EligibilityAssessmentModal';
 import { useDocumentTypes } from '../contexts/DocumentTypeContext';
-import { recalcAutoLinks, recalcAutoLinkForItem } from '../lib/autoLink';
-import { generateChecklist, SUPPORTED_SUBCLASSES } from '../lib/checklistTemplates';
+import { recalcAutoLinks, recalcAutoLinkForItem, findMatchForItem, refreshAutoLinks } from '../lib/autoLink';
+import { SUPPORTED_SUBCLASSES, getCategoriesForSubclass } from '../lib/checklistTemplates';
 import { loadCaseTabsState, saveCaseTabsState, restoreTabsOnEntry } from '../lib/caseTabsStore';
 import { displayCaseNumber } from '../lib/caseNumber';
 import { isTaskClosed, isWaiting, withStatus, statusChipFor, TASK_STATUS_LABELS, TASK_STATUS_ORDER } from '../lib/taskStatus';
@@ -66,6 +68,8 @@ import {
   Minimize2,
   Package,
   Layers,
+  Pencil,
+  Search,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -195,6 +199,8 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   const [editingDate, setEditingDate] = useState<{ taskId: string, date: string } | null>(null);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [assigningTaskId, setAssigningTaskId] = useState<string | null>(null);
+  /** The ⋮ button the open task-row menu (or its Assign popover) hangs off. */
+  const [rowMenuAnchor, setRowMenuAnchor] = useState<HTMLElement | null>(null);
 
   const assigneePeople = useMemo<PersonPickerPerson[]>(() => teamMembers.map(m => {
     const row = allMembers.find(r => r.userId === m.id);
@@ -251,11 +257,6 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   const [workflowTemplate, setWorkflowTemplate] = useState<WorkflowTemplate | undefined>(undefined);
   const [showChecklistGenerator, setShowChecklistGenerator] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
-  const [addItemOpen, setAddItemOpen] = useState(false);
-  const [addItemForm, setAddItemForm] = useState<{ label: string; category: string; documentTypeCode?: string }>({
-    label: '',
-    category: ADDITIONAL_DOCUMENTS_CATEGORY,
-  });
   /** §4.4 — renders the Case Files tab's content beside the checklist for drag-to-link. */
   const [caseFilesSplit, setCaseFilesSplit] = useState(false);
   const [dragOverItemId, setDragOverItemId] = useState<string | null>(null);
@@ -353,24 +354,18 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     setCurrentCase(caseItem);
   }, [caseItem]);
 
-  // Load checklist for this case, generating defaults on first-ever view
+  // Load this case's checklist. It is only ever created by the agent, with Generate — never automatically.
   const [checklistLoaded, setChecklistLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setChecklistLoaded(false);
     repos.checklist.getByCaseId(caseItem.id).then(items => {
       if (cancelled) return;
-      if (items.length === 0 && visaSubclass) {
-        const generated = generateChecklist(caseItem.id, visaSubclass);
-        setChecklist(generated);
-        repos.checklist.setForCase(caseItem.id, generated);
-      } else {
-        setChecklist(items);
-      }
+      setChecklist(items);
       setChecklistLoaded(true);
     });
     return () => { cancelled = true; };
-  }, [caseItem.id, visaSubclass, repos.checklist]);
+  }, [caseItem.id, repos.checklist]);
 
   // Persist checklist changes
   useEffect(() => {
@@ -425,6 +420,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
 
   // ---- Checklist handlers ----
   const [checklistStatusMenuId, setChecklistStatusMenuId] = useState<string | null>(null);
+  const [checklistMenuAnchor, setChecklistMenuAnchor] = useState<HTMLElement | null>(null);
 
   const updateChecklistStatus = (id: string, status: ChecklistItemStatus) => {
     setChecklist(prev => prev.map(item => item.id === id ? { ...item, status } : item));
@@ -436,27 +432,32 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: documentId, status: 'linked' } : c));
   };
 
-  // Detach the linked file from a checklist item (the file itself is left in the case's document store)
+  // Detach the linked file from a checklist item (the file itself is left in the case's document store).
+  // Marked overridden so auto-link doesn't just link the same file straight back.
   const handleChecklistUnlink = (item: DocumentChecklistItem) => {
-    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: undefined, status: 'pending' } : c));
+    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: undefined, status: 'pending', autoLinkOverridden: true } : c));
     setDocRefreshKey(k => k + 1);
   };
 
-  const handleAddChecklistItem = () => {
-    if (!addItemForm.label.trim()) return;
-    const item: DocumentChecklistItem = {
-      id: uuidv4(),
-      caseId: currentCase.id,
-      label: addItemForm.label.trim(),
-      status: 'pending',
-      category: addItemForm.category.trim() || ADDITIONAL_DOCUMENTS_CATEGORY,
-      manuallyAdded: true,
-      documentTypeCode: addItemForm.documentTypeCode,
-    };
-    // A brand-new item can already have a matching file waiting for it.
-    setChecklist(prev => [...prev, recalcAutoLinkForItem(item, documents, documentTypesByCode)]);
-    setAddItemForm({ label: '', category: addItemForm.category });
-    setAddItemOpen(false);
+  // "Search for a match" on an unlinked, overridden item: link the newest file of the item's Document Type.
+  const handleChecklistSearchMatch = (item: DocumentChecklistItem) => {
+    const match = findMatchForItem(item, documents);
+    if (!match) {
+      toast.info('No matching file in Case Files yet');
+      return;
+    }
+    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: match.id, status: 'linked' } : c));
+  };
+
+  // ---- Checklist Edit mode (rename / add / delete categories and items) ----
+  const [checklistDraft, setChecklistDraft] = useState<DocumentChecklistItem[] | null>(null);
+  const startChecklistEdit = () => setChecklistDraft(checklist);
+  const cancelChecklistEdit = () => setChecklistDraft(null);
+  const saveChecklistEdit = () => {
+    if (!checklistDraft) return;
+    // A new item can already have a matching file waiting for it.
+    setChecklist(recalcAutoLinks(checklistDraft, documents, documentTypes));
+    setChecklistDraft(null);
   };
 
   /**
@@ -474,10 +475,19 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     );
   };
 
-  /** §4.3.1 — the on-demand Refresh button at the top of the Document Checklist tab. */
+  /** The automatic pass: runs when the tab opens or the files/types change. It respects items the agent unlinked by hand. */
   const runAutoLinkPass = useCallback(() => {
     setChecklist(prev => recalcAutoLinks(prev, documents, documentTypes));
   }, [documents, documentTypes]);
+
+  /**
+   * §4.3.1 — the on-demand Refresh button. Unlike the automatic pass it also hands
+   * hand-unlinked items back to auto-link, so fix a wrong file's Document Type (or drag the
+   * right file in) before pressing it — a link you made yourself is kept.
+   */
+  const handleRefreshChecklist = () => {
+    setChecklist(prev => refreshAutoLinks(prev, documents, documentTypes));
+  };
 
   // §4.3.1 — re-run the auto-link pass whenever the Document Checklist tab is
   // opened (and when the files or firm config it depends on change while it's
@@ -497,12 +507,9 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   };
 
   const handleGeneratedChecklist = (items: DocumentChecklistItem[]) => {
-    // Merge into the existing checklist, skipping items whose label already exists (case-insensitive)
-    setChecklist(prev => {
-      const existingLabels = new Set(prev.map(i => i.label.trim().toLowerCase()));
-      const toAdd = items.filter(i => !existingLabels.has(i.label.trim().toLowerCase()));
-      return [...prev, ...toAdd];
-    });
+    // Generate and Re-generate both replace the whole checklist with the reviewed one.
+    setChecklist(recalcAutoLinks(items, documents, documentTypes));
+    setChecklistDraft(null);
     setShowChecklistGenerator(false);
     openOrFocusTab('checklist', 'Document Checklist');
   };
@@ -540,6 +547,11 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   const handleDocumentRemovedFromState = (id: string) => {
     setDocuments(prev => prev.filter(d => d.id !== id));
     setDocRefreshKey(k => k + 1);
+  };
+
+  /** Keeps this page's own `documents` state in sync after a Case Files row's name or Document Type is edited. */
+  const handleDocumentUpdatedInState = (updated: Document) => {
+    setDocuments(prev => prev.map(d => (d.id === updated.id ? updated : d)));
   };
 
   /** CF-2: user opted to compress an over-the-limit Case Files upload instead of re-browsing. */
@@ -1055,15 +1067,33 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
         {/* Row actions menu */}
         <div className="relative flex-shrink-0">
           <button
-            onClick={() => setActiveDropdown(activeDropdown === task.id ? null : task.id)}
-            className="w-6 h-6 rounded-md flex items-center justify-center text-ink-soft/40 dark:text-plate-ink-soft/40 hover:text-ink-soft dark:hover:text-plate-ink-soft hover:bg-paper-2 dark:hover:bg-plate-card opacity-0 group-hover:opacity-100 transition-all"
+            onClick={(e) => {
+              if (activeDropdown === task.id || assigningTaskId === task.id) {
+                setActiveDropdown(null);
+                setAssigningTaskId(null);
+                return;
+              }
+              setRowMenuAnchor(e.currentTarget);
+              setActiveDropdown(task.id);
+            }}
+            aria-label="Task actions"
+            aria-haspopup="menu"
+            aria-expanded={activeDropdown === task.id}
+            className={`w-6 h-6 rounded-md flex items-center justify-center text-ink-soft/40 dark:text-plate-ink-soft/40 hover:text-ink-soft dark:hover:text-plate-ink-soft hover:bg-paper-2 dark:hover:bg-plate-card group-hover:opacity-100 focus-visible:opacity-100 transition-all ${
+              activeDropdown === task.id || assigningTaskId === task.id ? 'opacity-100' : 'opacity-0'
+            }`}
           >
             <MoreVertical size={14} />
           </button>
-          {activeDropdown === task.id && (
-            <>
-              <div className="fixed inset-0 z-30" onClick={() => setActiveDropdown(null)} />
-              <div className="absolute right-0 top-full mt-1 z-40 w-52 bg-paper-2 dark:bg-plate-card rounded-xl shadow-xl border border-ink/10 dark:border-plate-ink/15 p-1 modal-content">
+          <FloatingMenu
+            anchor={rowMenuAnchor}
+            open={activeDropdown === task.id}
+            onClose={() => setActiveDropdown(null)}
+            width={208}
+            ariaLabel="Task actions"
+            className="p-1"
+          >
+              <div>
                 <div className="px-3 pt-1.5 pb-1 text-[9.5px] font-bold uppercase tracking-wide text-ink-soft/60 dark:text-plate-ink-soft/60">
                   Set status
                 </div>
@@ -1087,35 +1117,36 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
                     <UserPlus size={14} className="text-edamame" />Assign to…
                   </button>
                 )}
-                <button onClick={() => handleOpenTaskModal(task)} className={rowMenuCls}>
+                <button onClick={() => { setActiveDropdown(null); handleOpenTaskModal(task); }} className={rowMenuCls}>
                   <Edit2 size={14} className="text-blue-400" />Edit
                 </button>
                 <button onClick={() => { onDeleteTask(task.id); setActiveDropdown(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
                   <Trash2 size={14} />Delete
                 </button>
               </div>
-            </>
-          )}
+          </FloatingMenu>
 
-          {assigningTaskId === task.id && (
-            <>
-              <div className="fixed inset-0 z-30" onClick={() => setAssigningTaskId(null)} />
-              <div className="absolute right-0 top-full mt-1 z-40 w-64 bg-paper-2 dark:bg-plate-card rounded-xl shadow-xl border border-ink/10 dark:border-plate-ink/15 p-2 modal-content">
-                <PersonPicker
-                  people={assigneePeople}
-                  cases={allCases}
-                  tasks={tasks}
-                  value={task.assignedTo}
-                  onChange={(personId) => { onUpdateTask({ ...task, assignedTo: personId }); setAssigningTaskId(null); }}
-                  currentUserId={currentUserId}
-                  allowUnassigned
-                  autoFocus
-                  onEscape={() => setAssigningTaskId(null)}
-                  aria-label="Assign task to"
-                />
-              </div>
-            </>
-          )}
+          <FloatingMenu
+            anchor={rowMenuAnchor}
+            open={assigningTaskId === task.id}
+            onClose={() => setAssigningTaskId(null)}
+            width={256}
+            ariaLabel="Assign task"
+            className="p-2"
+          >
+            <PersonPicker
+              people={assigneePeople}
+              cases={allCases}
+              tasks={tasks}
+              value={task.assignedTo}
+              onChange={(personId) => { onUpdateTask({ ...task, assignedTo: personId }); setAssigningTaskId(null); }}
+              currentUserId={currentUserId}
+              allowUnassigned
+              autoFocus
+              onEscape={() => setAssigningTaskId(null)}
+              aria-label="Assign task to"
+            />
+          </FloatingMenu>
         </div>
       </div>
     );
@@ -1398,7 +1429,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
               checklistTotal={checklist.length}
               checklistDone={uploadedCount}
               onOpenChecklist={() => openOrFocusTab('checklist')}
-              onGenerateChecklist={() => openOrFocusTab('checklist-generator')}
+              onGenerateChecklist={() => openOrFocusTab(getCategoriesForSubclass(visaSubclass || '').length > 0 ? 'checklist-generator' : 'checklist')}
               documents={documents}
               caseId={currentCase.id}
               onOpenDocument={handleChecklistPreview}
@@ -1762,7 +1793,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
                 }}
                 onRequestCompress={handleRequestCompress}
               />
-              <DocumentList caseId={currentCase.id} refreshKey={docRefreshKey} visaSubclass={visaSubclass} onDeleted={handleDocumentRemovedFromState} onCompressDoc={handleCompressDoc} />
+              <DocumentList caseId={currentCase.id} refreshKey={docRefreshKey} visaSubclass={visaSubclass} onDeleted={handleDocumentRemovedFromState} onUpdated={handleDocumentUpdatedInState} onCompressDoc={handleCompressDoc} />
             </div>
           )}
 
@@ -1774,12 +1805,38 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
               if (!groups.has(cat)) groups.set(cat, []);
               groups.get(cat)!.push(item);
             }
-            const checklistBody = (
+            const hasDefaultChecklist = getCategoriesForSubclass(visaSubclass || '').length > 0;
+            const checklistBody = checklistDraft ? (
+              <div className="space-y-4">
+                <p className="text-[11.5px] text-ink-soft dark:text-plate-ink-soft">
+                  Rename categories and items, add or delete them, then save your changes.
+                </p>
+                <ChecklistDraftEditor items={checklistDraft} onChange={setChecklistDraft} caseId={currentCase.id} />
+              </div>
+            ) : (
               <div className="space-y-4">
                 {checklist.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-ink/15 dark:border-plate-ink/20 p-10 text-center">
+                  <div className="rounded-xl border border-dashed border-ink/15 dark:border-plate-ink/20 p-12 text-center">
                     <FileText size={26} className="mx-auto mb-2 text-ink-soft/30 dark:text-plate-ink-soft/30" />
-                    <p className="text-sm text-ink-faint dark:text-plate-ink-faint">No checklist items yet. Generate one or add items manually.</p>
+                    <p className="text-sm text-ink-faint dark:text-plate-ink-faint">No checklist is generated yet</p>
+                    {hasDefaultChecklist ? (
+                      <button
+                        onClick={() => setShowChecklistGenerator(true)}
+                        className="mt-4 inline-flex items-center gap-1.5 text-[12.5px] font-bold px-4 py-2 rounded-xl bg-edamame hover:bg-edamame-600 text-white shadow-lg shadow-edamame/20 transition-colors"
+                      >
+                        <Sparkles size={14} /> Generate
+                      </button>
+                    ) : (
+                      <>
+                        <p className="mt-1 text-[11.5px] text-ink-faint dark:text-plate-ink-faint">No default checklist is available for this visa type yet.</p>
+                        <button
+                          onClick={startChecklistEdit}
+                          className="mt-4 inline-flex items-center gap-1.5 text-[12.5px] font-bold px-4 py-2 rounded-xl border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
+                        >
+                          <Pencil size={13} /> Create your own
+                        </button>
+                      </>
+                    )}
                   </div>
                 ) : (
                   Array.from(groups.entries()).map(([category, items]) => {
@@ -1824,26 +1881,35 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
                                 </div>
                                 {item.description && <div className="text-[11px] text-ink-faint dark:text-plate-ink-faint mt-0.5">{item.description}</div>}
                                 {linkedDoc ? (
-                                  <div className="flex items-center gap-1.5 mt-1 text-[11px] text-ink-soft dark:text-plate-ink-soft">
-                                    <FileText size={11} className="text-ink-faint dark:text-plate-ink-faint flex-shrink-0" />
+                                  <div className="flex items-center gap-1.5 mt-1 text-[11px]">
+                                    <FileText size={11} className="text-blue-600 dark:text-blue-400 flex-shrink-0" />
                                     <button
                                       onClick={() => handleChecklistPreview(linkedDoc)}
                                       title="Open file"
-                                      className="truncate max-w-[240px] hover:text-edamame hover:underline text-left"
+                                      className="truncate max-w-[240px] font-semibold text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline text-left"
                                     >
                                       {linkedDoc.fileName}
                                     </button>
                                     <button
                                       onClick={() => handleChecklistUnlink(item)}
                                       title="Remove linked file"
+                                      aria-label="Remove linked file"
                                       className="text-ink-faint dark:text-plate-ink-faint hover:text-red-500 dark:hover:text-red-400"
                                     >
                                       <X size={11} />
                                     </button>
                                   </div>
                                 ) : (
-                                  <div className={`mt-1 text-[10.5px] italic ${isDragOver ? 'text-edamame font-semibold' : 'text-ink-faint dark:text-plate-ink-faint'}`}>
-                                    Drag a file from Case Files to link it here
+                                  <div className={`mt-1 flex items-center gap-2 text-[10.5px] ${isDragOver ? 'text-edamame font-semibold' : 'text-ink-faint dark:text-plate-ink-faint'}`}>
+                                    {item.autoLinkOverridden && item.documentTypeCode && (
+                                      <button
+                                        onClick={() => handleChecklistSearchMatch(item)}
+                                        className="inline-flex items-center gap-1 font-bold not-italic text-blue-700 dark:text-blue-400 hover:underline"
+                                      >
+                                        <Search size={10} /> Search for a match
+                                      </button>
+                                    )}
+                                    <span className="italic">Drag a file from Case Files to link it here</span>
                                   </div>
                                 )}
                               </div>
@@ -1857,28 +1923,36 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
                               />
                               <div className="relative flex-shrink-0">
                                 <button
-                                  onClick={() => setChecklistStatusMenuId(id => id === item.id ? null : item.id)}
+                                  onClick={(e) => {
+                                    if (checklistStatusMenuId === item.id) { setChecklistStatusMenuId(null); return; }
+                                    setChecklistMenuAnchor(e.currentTarget);
+                                    setChecklistStatusMenuId(item.id);
+                                  }}
+                                  aria-haspopup="menu"
+                                  aria-expanded={checklistStatusMenuId === item.id}
                                   className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2.5 py-1 rounded-md whitespace-nowrap transition-colors ${chip.cls}`}
                                 >
-                                  {chip.label}
+                                {chip.label}
                                   <ChevronDown size={11} />
                                 </button>
-                                {checklistStatusMenuId === item.id && (
-                                  <>
-                                    <div className="fixed inset-0 z-30" onClick={() => setChecklistStatusMenuId(null)} />
-                                    <div className="absolute right-0 top-full mt-1.5 z-40 w-32 bg-paper-2 dark:bg-plate-card rounded-xl shadow-xl border border-ink/10 dark:border-plate-ink/15 p-1 modal-content">
-                                      {(['pending', 'linked', 'verified', 'waived'] as ChecklistItemStatus[]).map(s => (
-                                        <button
-                                          key={s}
-                                          onClick={() => { updateChecklistStatus(item.id, s); setChecklistStatusMenuId(null); }}
-                                          className={`w-full text-left px-3 py-1.5 rounded-lg text-[11.5px] font-semibold hover:bg-paper-2 dark:hover:bg-plate transition-colors ${item.status === s ? 'text-ink dark:text-plate-ink' : 'text-ink-soft dark:text-plate-ink-soft'}`}
-                                        >
-                                          {CHECKLIST_STATUS_META[s].label}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </>
-                                )}
+                                <FloatingMenu
+                                  anchor={checklistMenuAnchor}
+                                  open={checklistStatusMenuId === item.id}
+                                  onClose={() => setChecklistStatusMenuId(null)}
+                                  width={128}
+                                  ariaLabel="Set status"
+                                  className="p-1"
+                                >
+                                  {(['pending', 'linked', 'verified', 'waived'] as ChecklistItemStatus[]).map(s => (
+                                    <button
+                                      key={s}
+                                      onClick={() => { updateChecklistStatus(item.id, s); setChecklistStatusMenuId(null); }}
+                                      className={`w-full text-left px-3 py-1.5 rounded-lg text-[11.5px] font-semibold hover:bg-paper-2 dark:hover:bg-plate transition-colors ${item.status === s ? 'text-ink dark:text-plate-ink' : 'text-ink-soft dark:text-plate-ink-soft'}`}
+                                    >
+                                      {CHECKLIST_STATUS_META[s].label}
+                                    </button>
+                                  ))}
+                                </FloatingMenu>
                               </div>
                             </div>
                           );
@@ -1894,45 +1968,66 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
               <div className="mt-4 space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[12.5px] font-bold text-ink dark:text-plate-ink">
-                    Document Checklist <span className="text-ink-faint dark:text-plate-ink-faint font-semibold">· {uploadedCount}/{checklist.length} linked</span>
+                    Document Checklist
+                    {checklist.length > 0 && (
+                      <span className="text-ink-faint dark:text-plate-ink-faint font-semibold"> · {uploadedCount}/{checklist.length} linked</span>
+                    )}
                   </span>
-                  <div className="flex items-center gap-2">
-                    {/* §4.4 — show Case Files beside the checklist so a file can be dragged across without switching tabs. */}
-                    <button
-                      onClick={() => setCaseFilesSplit(v => !v)}
-                      title="Show Case Files side by side"
-                      className={`inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border transition-colors ${
-                        caseFilesSplit
-                          ? 'border-edamame text-edamame bg-edamame/[0.06]'
-                          : 'border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame'
-                      }`}
-                    >
-                      <Columns2 size={12} /> Case Files
-                    </button>
-                    {/* §4.3.1 — re-run auto-link on demand, without leaving and re-entering the tab. */}
-                    <button
-                      onClick={runAutoLinkPass}
-                      title="Re-run auto-link against the current Case Files and document type settings"
-                      className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
-                    >
-                      <RefreshCw size={12} /> Refresh
-                    </button>
-                    <button
-                      onClick={() => setShowChecklistGenerator(true)}
-                      className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
-                    >
-                      <Sparkles size={12} /> Generate
-                    </button>
-                    <button
-                      onClick={() => setAddItemOpen(true)}
-                      className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg bg-edamame hover:bg-edamame-600 text-white transition-colors"
-                    >
-                      <Plus size={12} /> Add item
-                    </button>
-                  </div>
+                  {checklistDraft ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={cancelChecklistEdit}
+                        className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={saveChecklistEdit}
+                        className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg bg-edamame hover:bg-edamame-600 text-white transition-colors"
+                      >
+                        <Check size={12} /> Save changes
+                      </button>
+                    </div>
+                  ) : checklist.length > 0 ? (
+                    <div className="flex items-center gap-2">
+                      {/* §4.4 — show Case Files beside the checklist so a file can be dragged across without switching tabs. */}
+                      <button
+                        onClick={() => setCaseFilesSplit(v => !v)}
+                        title="Show Case Files side by side"
+                        className={`inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border transition-colors ${
+                          caseFilesSplit
+                            ? 'border-edamame text-edamame bg-edamame/[0.06]'
+                            : 'border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame'
+                        }`}
+                      >
+                        <Columns2 size={12} /> Case Files
+                      </button>
+                      {/* §4.3.1 — re-run auto-link on demand, without leaving and re-entering the tab. */}
+                      <button
+                        onClick={handleRefreshChecklist}
+                        title="Check Case Files again and link matching files, including items you unlinked earlier"
+                        className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
+                      >
+                        <RefreshCw size={12} /> Refresh
+                      </button>
+                      <button
+                        onClick={() => setShowChecklistGenerator(true)}
+                        title="Start again from the default checklist. This replaces the current one."
+                        className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
+                      >
+                        <Sparkles size={12} /> Re-generate
+                      </button>
+                      <button
+                        onClick={startChecklistEdit}
+                        className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg bg-edamame hover:bg-edamame-600 text-white transition-colors"
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
 
-                {caseFilesSplit ? (
+                {caseFilesSplit && !checklistDraft ? (
                   <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-4 items-start">
                     <div className="min-w-0">{checklistBody}</div>
                     <aside className="min-w-0 space-y-3 xl:sticky xl:top-4">
@@ -2256,76 +2351,16 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
         />
       )}
 
-      {/* Document Checklist Generator tool */}
+      {/* Document Checklist Generator tool (first Generate, and Re-generate when a checklist already exists) */}
       {showChecklistGenerator && (
         <DocumentChecklistGenerator
           caseId={currentCase.id}
           visaSubclass={visaSubclass}
           workflowTemplate={workflowTemplate}
+          replacingExisting={checklist.length > 0}
           onClose={() => setShowChecklistGenerator(false)}
           onGenerate={handleGeneratedChecklist}
         />
-      )}
-
-      {/* Manually add a Document Checklist item */}
-      {addItemOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-paper-2 dark:bg-plate-card rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden border border-ink/10 dark:border-plate-ink/15 animate-in zoom-in-95 duration-200">
-            <div className="p-6 border-b border-ink/10 dark:border-plate-ink/15 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-ink dark:text-plate-ink">Add Checklist Item</h3>
-              <button onClick={() => setAddItemOpen(false)} className="p-1.5 text-ink-faint dark:text-plate-ink-faint hover:text-ink-soft dark:hover:text-plate-ink-soft rounded-lg hover:bg-paper-2 dark:hover:bg-plate-card transition-colors">
-                <X size={18} />
-              </button>
-            </div>
-            <div className="p-6 space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-ink-faint dark:text-plate-ink-faint uppercase tracking-wider mb-1">Document Name</label>
-                <input
-                  autoFocus
-                  type="text"
-                  value={addItemForm.label}
-                  onChange={(e) => setAddItemForm({ ...addItemForm, label: e.target.value })}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleAddChecklistItem(); }}
-                  className="w-full px-4 py-2.5 bg-paper-2 dark:bg-plate-card border border-ink/15 dark:border-plate-ink/20 rounded-xl focus:ring-2 focus:ring-edamame outline-none text-ink dark:text-plate-ink"
-                  placeholder="e.g., Additional reference letter"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-ink-faint dark:text-plate-ink-faint uppercase tracking-wider mb-1">Category</label>
-                <input
-                  type="text"
-                  value={addItemForm.category}
-                  onChange={(e) => setAddItemForm({ ...addItemForm, category: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-paper-2 dark:bg-plate-card border border-ink/15 dark:border-plate-ink/20 rounded-xl focus:ring-2 focus:ring-edamame outline-none text-ink dark:text-plate-ink"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-ink-faint dark:text-plate-ink-faint uppercase tracking-wider mb-1">Document Type</label>
-                <DocumentTypePicker
-                  value={addItemForm.documentTypeCode}
-                  onChange={(code) => setAddItemForm({ ...addItemForm, documentTypeCode: code })}
-                  placeholder="Optional — enables auto-link"
-                />
-              </div>
-            </div>
-            <div className="p-6 bg-paper-2 dark:bg-plate-card/50 border-t border-ink/10 dark:border-plate-ink/15 flex justify-end gap-3">
-              <button
-                onClick={() => setAddItemOpen(false)}
-                className="px-4 py-2 text-sm font-bold text-ink-soft dark:text-plate-ink-soft hover:text-ink-soft dark:hover:text-plate-ink transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleAddChecklistItem}
-                disabled={!addItemForm.label.trim()}
-                className="flex items-center gap-2 px-6 py-2 bg-edamame hover:bg-edamame-600 disabled:opacity-40 text-white font-bold rounded-xl shadow-lg shadow-edamame/20 transition-all"
-              >
-                <Plus size={16} />
-                Add Item
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Eligibility assessment read-only view */}
