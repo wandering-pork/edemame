@@ -417,7 +417,8 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
             ))}
           </div>
         )}
-        {isSending && (
+        {/* Once Edie's reply starts streaming in, it replaces the typing dots. */}
+        {isSending && activeConv?.messages[activeConv.messages.length - 1]?.role !== 'assistant' && (
           <div className="flex items-center gap-1 pl-1 mt-4" aria-label="Edie is replying">
             <span className="w-1.5 h-1.5 rounded-full bg-ink/20 dark:bg-plate-ink/20 animate-bounce" style={{ animationDelay: '0ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-ink/20 dark:bg-plate-ink/20 animate-bounce" style={{ animationDelay: '120ms' }} />

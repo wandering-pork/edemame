@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "http";
 import { getUserManualContext } from "./_lib/userManual";
 import { searchGithubIssues } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
-import { callGemini as postToGemini, geminiDeadline, geminiFailure } from "./_lib/gemini";
+import { AI_BUSY_MESSAGE, GeminiStreamTimeout, geminiDeadline, geminiFailure, readGeminiStream, streamGemini } from "./_lib/gemini";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -120,8 +120,9 @@ class GeminiCallError extends Error {
   }
 }
 
-async function callGemini(apiKey: string, systemPrompt: string, contents: any[], deadline: number) {
-  const response = await postToGemini(apiKey, {
+/** Starts one streamed Gemini turn. Throws GeminiCallError if no model would answer. */
+async function startGeminiTurn(apiKey: string, systemPrompt: string, contents: any[], deadline: number) {
+  const response = await streamGemini(apiKey, {
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents,
     tools,
@@ -136,8 +137,10 @@ async function callGemini(apiKey: string, systemPrompt: string, contents: any[],
     throw new GeminiCallError(response.status);
   }
 
-  return response.json();
+  return response;
 }
+
+const msSince = (start: number) => Math.round(performance.now() - start);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") {
@@ -177,36 +180,86 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // One deadline across every turn of the tool loop below, so a slow multi-step reply still
   // finishes well inside Vercel's function limit instead of being killed mid-way.
   const deadline = geminiDeadline();
+  const requestStart = performance.now();
 
+  // The reply is streamed as newline-delimited JSON, so Edie can show it as it's written instead
+  // of after the whole thing is done:
+  //   {"type":"text","delta":"..."}        more of the reply
+  //   {"type":"issue-draft","draft":{...}}  a drafted GitHub issue (shown instead of any text)
+  //   {"type":"done"}                       finished
+  //   {"type":"error","error":"..."}        failed partway; `error` is safe to show as-is
+  // The stream only opens once there's something to send. A failure before that (including a
+  // first Gemini turn that never answers) is still a plain JSON error with a status, which the UI
+  // already turns into the "AI is busy" message.
+  let streaming = false;
+  const send = (event: Record<string, unknown>) => {
+    if (!streaming) {
+      streaming = true;
+      res.status(200);
+      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders?.();
+    }
+    res.write(JSON.stringify(event) + "\n");
+  };
+  let sentText = false;
+  const sendText = (text: string) => {
+    if (!text) return;
+    send({ type: "text", delta: text });
+    sentText = true;
+  };
+
+  let turn = 0;
   try {
-    let turn = 0;
-    let finalReply: string | null = null;
     let draft: { title: string; body: string } | null = null;
 
     while (turn < MAX_TOOL_TURNS) {
       turn++;
-      const data = await callGemini(apiKey, systemPrompt, contents, deadline);
-      const candidate = data.candidates?.[0];
-      const parts: any[] = candidate?.content?.parts || [];
-      const functionCallPart = parts.find((p: any) => p.functionCall);
+      const turnStart = performance.now();
+      const response = await startGeminiTurn(apiKey, systemPrompt, contents, deadline);
 
-      if (!functionCallPart) {
-        const textPart = parts.find((p: any) => typeof p.text === "string");
-        finalReply = textPart?.text || null;
-        break;
+      // Everything the model produced this turn, kept verbatim for the follow-up turn: on Gemini 3
+      // a function-call part carries a `thoughtSignature` that must be passed back unchanged.
+      const modelParts: any[] = [];
+      let functionCall: { name: string; args: any } | null = null;
+      let firstChunkMs: number | null = null;
+      let turnHadText = false;
+
+      for await (const chunk of readGeminiStream(response, { deadline })) {
+        if (firstChunkMs === null) firstChunkMs = msSince(turnStart);
+        const parts: any[] = chunk.candidates?.[0]?.content?.parts || [];
+        for (const part of parts) {
+          if (part.thought) continue; // thought summaries aren't part of the reply
+          modelParts.push(part);
+          if (part.functionCall) {
+            functionCall ??= { name: part.functionCall.name, args: part.functionCall.args };
+          } else if (typeof part.text === "string" && part.text) {
+            // Text written before a tool call ("Let me check…") is shown too; keep it apart from
+            // what the model writes after the tool result.
+            if (!turnHadText && sentText) sendText("\n\n");
+            sendText(part.text);
+            turnHadText = true;
+          }
+        }
       }
+      // Where the time goes, per turn: waiting for the model to start, then writing.
+      console.log(
+        `[focus-chat] turn ${turn}: first chunk ${firstChunkMs ?? "-"}ms, total ${msSince(turnStart)}ms` +
+          (functionCall ? `, called ${functionCall.name}` : ""),
+      );
 
-      const { name, args } = functionCallPart.functionCall;
+      if (!functionCall) break;
+
       // Record the model's function-call turn so the follow-up function
       // response is grounded in the same conversation.
-      // Pass the model's own part back unchanged: on Gemini 3 it carries a `thoughtSignature`
-      // that function-calling turns must return, and rebuilding it from name/args dropped that.
-      contents.push({ role: "model", parts: [functionCallPart] });
+      contents.push({ role: "model", parts: modelParts });
+      const { name, args } = functionCall;
 
       if (name === "draft_github_issue" && typeof args?.title === "string" && typeof args?.body === "string") {
         if (filedCount >= MAX_ISSUES_PER_SESSION) {
           // Hard-enforced even if the model ignored the instruction.
-          finalReply = `This conversation has already filed ${MAX_ISSUES_PER_SESSION} issues — that's the limit per chat session. Please file this one manually on GitHub if it still needs tracking.`;
+          sendText(`${sentText ? "\n\n" : ""}This conversation has already filed ${MAX_ISSUES_PER_SESSION} issues — that's the limit per chat session. Please file this one manually on GitHub if it still needs tracking.`);
         } else {
           draft = { title: args.title, body: args.body };
         }
@@ -214,6 +267,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (name === "search_github_issues" && typeof args?.query === "string") {
+        const searchStart = performance.now();
         let results: unknown;
         try {
           results = await searchGithubIssues(args.query);
@@ -221,6 +275,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           console.error("GitHub search error:", error);
           results = { error: "search_failed" };
         }
+        console.log(`[focus-chat] GitHub search: ${msSince(searchStart)}ms`);
         contents.push({
           role: "function",
           parts: [{ functionResponse: { name, response: { results } } }],
@@ -229,23 +284,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       // Unknown/unsupported function call — stop the loop gracefully.
-      finalReply = "Sorry, I couldn't generate a response.";
       break;
     }
 
     if (draft) {
-      return res.status(200).json({ kind: "issue-draft", draft });
+      send({ type: "issue-draft", draft });
+    } else if (!sentText) {
+      sendText("Sorry, I couldn't generate a response.");
     }
-
-    return res.status(200).json({
-      kind: "text",
-      reply: finalReply || "Sorry, I couldn't generate a response.",
-    });
+    send({ type: "done" });
+    console.log(`[focus-chat] request total ${msSince(requestStart)}ms over ${turn} turn(s)`);
+    res.end();
   } catch (error) {
-    console.error("Focus chat error:", error);
+    console.error(`Focus chat error (turn ${turn}, after ${msSince(requestStart)}ms):`, error);
+    const busy = error instanceof GeminiStreamTimeout || error instanceof GeminiCallError;
+    if (streaming) {
+      const message = error instanceof GeminiCallError
+        ? geminiFailure(error.status).body.error
+        : busy ? AI_BUSY_MESSAGE : "Failed to generate response";
+      send({ type: "error", error: message });
+      res.end();
+      return;
+    }
     if (error instanceof GeminiCallError) {
       const failure = geminiFailure(error.status);
       return res.status(failure.status).json(failure.body);
+    }
+    if (error instanceof GeminiStreamTimeout) {
+      return res.status(503).json({ error: AI_BUSY_MESSAGE, code: "ai_busy" });
     }
     return res.status(500).json({ error: "Failed to generate response" });
   }
