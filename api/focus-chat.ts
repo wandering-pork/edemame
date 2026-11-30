@@ -121,7 +121,7 @@ class GeminiCallError extends Error {
 }
 
 /** Starts one streamed Gemini turn. Throws GeminiCallError if no model would answer. */
-async function startGeminiTurn(apiKey: string, systemPrompt: string, contents: any[], deadline: number) {
+async function startGeminiTurn(apiKey: string, systemPrompt: string, contents: any[], deadline: number, signal: AbortSignal) {
   const response = await streamGemini(apiKey, {
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents,
@@ -131,7 +131,7 @@ async function startGeminiTurn(apiKey: string, systemPrompt: string, contents: a
       // can't leave the visible reply cut short or empty.
       maxOutputTokens: 8192,
     },
-  }, { deadline });
+  }, { deadline, signal });
 
   if (!response.ok) {
     throw new GeminiCallError(response.status);
@@ -182,6 +182,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const deadline = geminiDeadline();
   const requestStart = performance.now();
 
+  // When the person clicks Stop (or closes the chat) the browser drops the connection. Stop asking
+  // Gemini then, rather than paying for a reply nobody will read.
+  const clientGone = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) clientGone.abort();
+  });
+
   // The reply is streamed as newline-delimited JSON, so Edie can show it as it's written instead
   // of after the whole thing is done:
   //   {"type":"text","delta":"..."}        more of the reply
@@ -217,7 +224,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     while (turn < MAX_TOOL_TURNS) {
       turn++;
       const turnStart = performance.now();
-      const response = await startGeminiTurn(apiKey, systemPrompt, contents, deadline);
+      if (clientGone.signal.aborted) break;
+      const response = await startGeminiTurn(apiKey, systemPrompt, contents, deadline, clientGone.signal);
 
       // Everything the model produced this turn, kept verbatim for the follow-up turn: on Gemini 3
       // a function-call part carries a `thoughtSignature` that must be passed back unchanged.
@@ -226,7 +234,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let firstChunkMs: number | null = null;
       let turnHadText = false;
 
-      for await (const chunk of readGeminiStream(response, { deadline })) {
+      for await (const chunk of readGeminiStream(response, { deadline, signal: clientGone.signal })) {
         if (firstChunkMs === null) firstChunkMs = msSince(turnStart);
         const parts: any[] = chunk.candidates?.[0]?.content?.parts || [];
         for (const part of parts) {
@@ -249,7 +257,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           (functionCall ? `, called ${functionCall.name}` : ""),
       );
 
-      if (!functionCall) break;
+      if (!functionCall || clientGone.signal.aborted) break;
 
       // Record the model's function-call turn so the follow-up function
       // response is grounded in the same conversation.
@@ -287,6 +295,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       break;
     }
 
+    if (clientGone.signal.aborted) {
+      console.log(`[focus-chat] stopped by the user after ${msSince(requestStart)}ms (turn ${turn})`);
+      return;
+    }
     if (draft) {
       send({ type: "issue-draft", draft });
     } else if (!sentText) {
@@ -296,6 +308,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log(`[focus-chat] request total ${msSince(requestStart)}ms over ${turn} turn(s)`);
     res.end();
   } catch (error) {
+    if (clientGone.signal.aborted) {
+      console.log(`[focus-chat] stopped by the user after ${msSince(requestStart)}ms (turn ${turn})`);
+      return;
+    }
     console.error(`Focus chat error (turn ${turn}, after ${msSince(requestStart)}ms):`, error);
     const busy = error instanceof GeminiStreamTimeout || error instanceof GeminiCallError;
     if (streaming) {

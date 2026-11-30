@@ -29,6 +29,8 @@ export interface EdieChat {
   sendMessage: () => Promise<void>;
   /** Sends `text` straight away (Edie's suggestion and skill buttons), leaving the chat box alone. */
   sendText: (text: string) => Promise<void>;
+  /** Stops the reply Edie is writing. What's already arrived is kept. */
+  stopReply: () => void;
   filingIssueMessageId: string | null;
   confirmIssueDraft: (messageId: string) => Promise<void>;
   cancelIssueDraft: (messageId: string) => void;
@@ -52,6 +54,9 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
   const [isSending, setIsSending] = useState(false);
   const [filingIssueMessageId, setFilingIssueMessageId] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  // The reply being written, so Stop (or leaving the page) can cancel it.
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   // Callers pass fresh closures every render; read them through refs so the
   // handlers below don't go stale and don't need them as dependencies.
@@ -132,6 +137,48 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
     }));
     if (fromInput) setChatInput('');
     setIsSending(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const assistantId = uuidv4();
+    const assistantCreatedAt = new Date().toISOString();
+    let replyText = '';
+    let issueDraft: { title: string; body: string } | null = null;
+    let streamError: string | null = null;
+
+    const buildAssistantMsg = (): FocusChatMessage =>
+      issueDraft
+        ? {
+            id: assistantId,
+            role: 'assistant',
+            content: "I think this is worth tracking. Here's a drafted GitHub issue for you to review.",
+            createdAt: assistantCreatedAt,
+            kind: 'issue-draft',
+            issueDraft,
+          }
+        : {
+            id: assistantId,
+            role: 'assistant',
+            content: replyText,
+            createdAt: assistantCreatedAt,
+            kind: 'text',
+          };
+
+    // Adds Edie's reply bubble, or updates it as more arrives. Only the final version is saved,
+    // not every chunk.
+    const showReply = (persist: boolean) => {
+      const msg = buildAssistantMsg();
+      const apply = (prev: FocusConversation[]) => prev.map(c => {
+        if (c.id !== targetId) return c;
+        const exists = c.messages.some(m => m.id === assistantId);
+        return {
+          ...c,
+          messages: exists ? c.messages.map(m => (m.id === assistantId ? msg : m)) : [...c.messages, msg],
+        };
+      });
+      if (persist) updateConvs(apply);
+      else setConversations(apply);
+    };
 
     try {
       const historyMessages = [...history, userMsg];
@@ -145,6 +192,8 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
           caseContext: contextRef.current(),
           issuesFiledInSession,
         }),
+        // Aborting also closes the connection, which tells the server to stop asking Gemini.
+        signal: controller.signal,
       });
       if (!response.ok) {
         const busy = await readAiBusyMessage(response);
@@ -157,45 +206,6 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
         });
         return;
       }
-      const assistantId = uuidv4();
-      const assistantCreatedAt = new Date().toISOString();
-      let replyText = '';
-      let issueDraft: { title: string; body: string } | null = null;
-      let streamError: string | null = null;
-
-      const buildAssistantMsg = (): FocusChatMessage =>
-        issueDraft
-          ? {
-              id: assistantId,
-              role: 'assistant',
-              content: "I think this is worth tracking. Here's a drafted GitHub issue for you to review.",
-              createdAt: assistantCreatedAt,
-              kind: 'issue-draft',
-              issueDraft,
-            }
-          : {
-              id: assistantId,
-              role: 'assistant',
-              content: replyText,
-              createdAt: assistantCreatedAt,
-              kind: 'text',
-            };
-
-      // Adds Edie's reply bubble, or updates it as more arrives. Only the final version is saved,
-      // not every chunk.
-      const showReply = (persist: boolean) => {
-        const msg = buildAssistantMsg();
-        const apply = (prev: FocusConversation[]) => prev.map(c => {
-          if (c.id !== targetId) return c;
-          const exists = c.messages.some(m => m.id === assistantId);
-          return {
-            ...c,
-            messages: exists ? c.messages.map(m => (m.id === assistantId ? msg : m)) : [...c.messages, msg],
-          };
-        });
-        if (persist) updateConvs(apply);
-        else setConversations(apply);
-      };
 
       const applyEvent = (event: any) => {
         if (event?.type === 'text' && typeof event.delta === 'string') {
@@ -248,6 +258,14 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
       if (!replyText && !issueDraft) replyText = 'Sorry, I could not generate a response.';
       showReply(true);
     } catch {
+      if (controller.signal.aborted) {
+        // Stopped by the person: keep what had arrived and say it was stopped. A drafted issue
+        // that already arrived stays as it is. The note also keeps the history alternating
+        // user/assistant for the next message.
+        if (!issueDraft) replyText = replyText ? `${replyText}\n\n_Stopped._` : '_Stopped._';
+        showReply(true);
+        return;
+      }
       appendMessage(targetId, {
         id: uuidv4(),
         role: 'assistant',
@@ -255,12 +273,14 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
         createdAt: new Date().toISOString(),
       });
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setIsSending(false);
     }
   }, [isSending, activeConvId, conversations, caseId, updateConvs, appendMessage, authHeaders]);
 
   const sendMessage = useCallback(() => send(chatInput, true), [send, chatInput]);
   const sendText = useCallback((text: string) => send(text, false), [send]);
+  const stopReply = useCallback(() => abortRef.current?.abort(), []);
 
   const patchMessage = useCallback((convId: string, messageId: string, patch: Partial<FocusChatMessage>) => {
     updateConvs(prev => prev.map(c => (
@@ -326,6 +346,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
     createConversation,
     sendMessage,
     sendText,
+    stopReply,
     filingIssueMessageId,
     confirmIssueDraft,
     cancelIssueDraft,

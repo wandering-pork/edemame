@@ -20,6 +20,11 @@ const ATTEMPT_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 45_000;
 const TOTAL_BUDGET_MS = Number(process.env.GEMINI_BUDGET_MS) || 100_000;
 // Don't start an attempt with less than this left: it couldn't realistically finish.
 const MIN_ATTEMPT_MS = 5_000;
+// A streamed call to the primary model is given this long to start answering before we move on to
+// the fallback. A healthy Flash model starts within a few seconds; in production an overloaded one
+// sat silent for the whole 45s attempt before the fallback got a turn. The fallback itself keeps
+// the full GEMINI_TIMEOUT_MS, since it's the last resort. Override with GEMINI_STREAM_START_MS.
+const STREAM_START_TIMEOUT_MS = Number(process.env.GEMINI_STREAM_START_MS) || 12_000;
 
 const urlFor = (model: string, stream: boolean) =>
   stream
@@ -31,6 +36,9 @@ const urlFor = (model: string, stream: boolean) =>
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 // Switching model also helps when the primary ID has been retired.
 const FALLBACK_STATUSES = new Set([...RETRYABLE_STATUSES, 404]);
+// "High demand" / rate limited. Retrying the same model a moment later rarely helps (each 503 took
+// ~6s to come back in production), so when there's a different fallback model we go straight to it.
+const OVERLOAD_STATUSES = new Set([429, 503]);
 
 const ATTEMPTS_PER_MODEL = 2;
 const BACKOFF_MS = 500;
@@ -70,21 +78,32 @@ type Outcome = { response: Response; timedOut: boolean };
  * returned as soon as its headers arrive, with the body unread: `readGeminiStream()` then applies its
  * own stall timeout while reading it.
  */
-async function attempt(model: string, apiKey: string, payload: string, timeoutMs: number, stream: boolean): Promise<Outcome> {
+async function attempt(
+  model: string,
+  apiKey: string,
+  payload: string,
+  timeoutMs: number,
+  stream: boolean,
+  callerSignal?: AbortSignal,
+): Promise<Outcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = callerSignal ? AbortSignal.any([controller.signal, callerSignal]) : controller.signal;
   try {
     const response = await fetch(urlFor(model, stream), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: payload,
-      signal: controller.signal,
+      signal,
     });
     if (stream && response.ok) return { response, timedOut: false };
     // Read the body inside the timeout too: a stalled stream would otherwise hang just the same.
     const text = await response.text();
     return { response: new Response(text, { status: response.status, headers: response.headers }), timedOut: false };
   } catch (error) {
+    if (callerSignal?.aborted) {
+      return { response: syntheticFailure(499, `Gemini ${model} request cancelled by the caller`), timedOut: false };
+    }
     if (controller.signal.aborted) {
       return { response: syntheticFailure(504, `Gemini ${model} timed out after ${timeoutMs}ms`), timedOut: true };
     }
@@ -95,23 +114,37 @@ async function attempt(model: string, apiKey: string, payload: string, timeoutMs
   }
 }
 
+type TryOptions = {
+  deadline: number;
+  stream: boolean;
+  /** Per-attempt timeout; defaults to GEMINI_TIMEOUT_MS. */
+  attemptTimeoutMs?: number;
+  /** Give up on this model at the first overload (429/503) instead of retrying it. */
+  skipOverloadRetry?: boolean;
+  signal?: AbortSignal;
+};
+
 /**
  * Tries one model, retrying transient failures, within the overall deadline. A timeout isn't
  * retried on the same model: a model that just hung is likely to hang again, and the time is
  * better spent on the fallback.
  */
-async function tryModel(model: string, apiKey: string, body: unknown, deadline: number, stream: boolean): Promise<Response> {
+async function tryModel(model: string, apiKey: string, body: unknown, opts: TryOptions): Promise<Response> {
+  const { deadline, stream, signal } = opts;
   let payload = JSON.stringify(withThinkingLevel(body));
   let strippedThinking = false;
   let last: Response = syntheticFailure(504, `Gemini ${model}: no time left to try`);
 
   for (let n = 1; n <= ATTEMPTS_PER_MODEL; n++) {
+    if (signal?.aborted) break;
     const remaining = deadline - Date.now();
     if (remaining < MIN_ATTEMPT_MS) break;
 
-    const { response, timedOut } = await attempt(model, apiKey, payload, Math.min(ATTEMPT_TIMEOUT_MS, remaining), stream);
+    const timeoutMs = Math.min(opts.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS, remaining);
+    const { response, timedOut } = await attempt(model, apiKey, payload, timeoutMs, stream, signal);
     if (response.ok) return response;
     last = response;
+    if (signal?.aborted) break;
 
     const errorBody = await response.clone().text().catch(() => "");
     console.error(`Gemini API error (${model}, attempt ${n}):`, response.status, errorBody.slice(0, 500));
@@ -124,6 +157,7 @@ async function tryModel(model: string, apiKey: string, body: unknown, deadline: 
       continue;
     }
     if (timedOut || !RETRYABLE_STATUSES.has(response.status)) break;
+    if (opts.skipOverloadRetry && OVERLOAD_STATUSES.has(response.status)) break;
     if (n < ATTEMPTS_PER_MODEL) await sleep(BACKOFF_MS);
   }
   return last;
@@ -141,7 +175,7 @@ export async function callGemini(
   body: unknown,
   options: { deadline?: number } = {},
 ): Promise<Response> {
-  return callWithFallback(apiKey, body, options.deadline, false);
+  return callWithFallback(apiKey, body, options.deadline, false, undefined);
 }
 
 /**
@@ -150,27 +184,45 @@ export async function callGemini(
  * status: a stream that has started is never replayed. A failure still comes back as a complete
  * (non-streaming) `Response` the caller can hand to `geminiFailure()`. Read a success with
  * `readGeminiStream()`.
+ *
+ * With a fallback model configured, the primary gets GEMINI_STREAM_START_MS to start answering and
+ * one try at an overload, so a person waits seconds rather than a minute before the fallback runs.
+ * `signal` cancels everything, e.g. when the person clicked Stop or closed the chat.
  */
 export async function streamGemini(
   apiKey: string,
   body: unknown,
-  options: { deadline?: number } = {},
+  options: { deadline?: number; signal?: AbortSignal } = {},
 ): Promise<Response> {
-  return callWithFallback(apiKey, body, options.deadline, true);
+  return callWithFallback(apiKey, body, options.deadline, true, options.signal);
 }
 
-async function callWithFallback(apiKey: string, body: unknown, callerDeadline: number | undefined, stream: boolean): Promise<Response> {
+async function callWithFallback(
+  apiKey: string,
+  body: unknown,
+  callerDeadline: number | undefined,
+  stream: boolean,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
   // A caller that makes several calls in one request (focus-chat's tool loop) passes one shared
   // deadline, so the calls together still finish well inside Vercel's function limit.
   const deadline = Math.min(callerDeadline ?? Infinity, Date.now() + TOTAL_BUDGET_MS);
+  const hasFallback = GEMINI_FALLBACK_MODEL !== GEMINI_MODEL;
 
-  const primary = await tryModel(GEMINI_MODEL, apiKey, body, deadline, stream);
-  if (primary.ok || !FALLBACK_STATUSES.has(primary.status) || GEMINI_FALLBACK_MODEL === GEMINI_MODEL) {
+  const primary = await tryModel(GEMINI_MODEL, apiKey, body, {
+    deadline,
+    stream,
+    signal,
+    // Only hurry the primary when someone is watching a stream and there's somewhere to go.
+    attemptTimeoutMs: stream && hasFallback ? Math.min(STREAM_START_TIMEOUT_MS, ATTEMPT_TIMEOUT_MS) : undefined,
+    skipOverloadRetry: hasFallback,
+  });
+  if (primary.ok || signal?.aborted || !FALLBACK_STATUSES.has(primary.status) || !hasFallback) {
     return primary;
   }
 
   console.warn(`Gemini ${GEMINI_MODEL} unavailable (${primary.status}), falling back to ${GEMINI_FALLBACK_MODEL}`);
-  const fallback = await tryModel(GEMINI_FALLBACK_MODEL, apiKey, body, deadline, stream);
+  const fallback = await tryModel(GEMINI_FALLBACK_MODEL, apiKey, body, { deadline, stream, signal });
   // Both failed: surface the primary's response if the fallback never got a real answer.
   return fallback.ok || fallback.status !== 504 ? fallback : primary;
 }
@@ -191,15 +243,19 @@ export class GeminiStreamTimeout extends Error {
  */
 export async function* readGeminiStream(
   response: Response,
-  options: { deadline?: number } = {},
+  options: { deadline?: number; signal?: AbortSignal } = {},
 ): AsyncGenerator<any> {
   if (!response.body) return;
   const deadline = options.deadline ?? Infinity;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  // Cancelling the reader makes a pending read() resolve as done, so the loop just ends.
+  const onAbort = () => { reader.cancel().catch(() => {}); };
+  options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     for (;;) {
+      if (options.signal?.aborted) return;
       const waitMs = Math.min(ATTEMPT_TIMEOUT_MS, deadline - Date.now());
       if (waitMs <= 0) throw new GeminiStreamTimeout("Gemini stream ran past its deadline");
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -235,6 +291,7 @@ export async function* readGeminiStream(
       if (done) return;
     }
   } finally {
+    options.signal?.removeEventListener("abort", onAbort);
     // Stops the download if the caller gave up early (or a timeout fired); harmless once done.
     reader.cancel().catch(() => {});
   }
