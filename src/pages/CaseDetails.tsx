@@ -1996,6 +1996,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
           setChatInput={chat.setChatInput}
           isSending={chat.isSending}
           onSend={chat.sendMessage}
+          onStop={chat.stopReply}
           chatEndRef={chat.chatEndRef}
           inputRef={edieInputRef}
           filingIssueMessageId={chat.filingIssueMessageId}

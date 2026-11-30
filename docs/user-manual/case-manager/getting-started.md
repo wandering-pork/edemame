@@ -209,8 +209,8 @@ the AI uses them to tailor the tasks.
   anchor becomes known — see "Rescheduling" below. If a case somehow reaches Case Details with no
   tasks yet (its plan's steps changed after the case was created, for example), a banner in the
   Tasks tab offers the same **Generate tasks from work plan** button.
-- **Work plan with no timing set yet, or no work plan** — the button reads **Generate Plan with
-  AI**. The agent reads the case description, the selected work plan's steps, and the start
+- **Work plan with no timing set yet, or no work plan** — the button reads **Generate
+  plan**. The AI reads the case description, the selected work plan's steps, and the start
   date, then produces a whole chronological task list with realistic due dates based on typical
   Australian processing timeframes. Review the generated tasks — you can edit titles,
   descriptions, and due dates, or delete tasks that don't apply — before saving them to the case.

@@ -601,7 +601,7 @@ export const NewCase: React.FC<NewCaseProps> = ({ templates, clients, suggestedT
                 ) : (
                   <>
                     <Sparkles size={18} />
-                    {templateHasTiming(selectedTemplate) ? 'Generate tasks from work plan' : 'Generate Plan with AI'}
+                    {templateHasTiming(selectedTemplate) ? 'Generate tasks from work plan' : 'Generate plan'}
                   </>
                 )}
               </button>
