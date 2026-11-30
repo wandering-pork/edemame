@@ -157,25 +157,96 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
         });
         return;
       }
-      const data = await response.json();
-      const assistantMsg: FocusChatMessage =
-        data.kind === 'issue-draft' && data.draft
+      const assistantId = uuidv4();
+      const assistantCreatedAt = new Date().toISOString();
+      let replyText = '';
+      let issueDraft: { title: string; body: string } | null = null;
+      let streamError: string | null = null;
+
+      const buildAssistantMsg = (): FocusChatMessage =>
+        issueDraft
           ? {
-              id: uuidv4(),
+              id: assistantId,
               role: 'assistant',
               content: "I think this is worth tracking. Here's a drafted GitHub issue for you to review.",
-              createdAt: new Date().toISOString(),
+              createdAt: assistantCreatedAt,
               kind: 'issue-draft',
-              issueDraft: { title: data.draft.title, body: data.draft.body },
+              issueDraft,
             }
           : {
-              id: uuidv4(),
+              id: assistantId,
               role: 'assistant',
-              content: data.reply || 'Sorry, I could not generate a response.',
-              createdAt: new Date().toISOString(),
+              content: replyText,
+              createdAt: assistantCreatedAt,
               kind: 'text',
             };
-      appendMessage(targetId, assistantMsg);
+
+      // Adds Edie's reply bubble, or updates it as more arrives. Only the final version is saved,
+      // not every chunk.
+      const showReply = (persist: boolean) => {
+        const msg = buildAssistantMsg();
+        const apply = (prev: FocusConversation[]) => prev.map(c => {
+          if (c.id !== targetId) return c;
+          const exists = c.messages.some(m => m.id === assistantId);
+          return {
+            ...c,
+            messages: exists ? c.messages.map(m => (m.id === assistantId ? msg : m)) : [...c.messages, msg],
+          };
+        });
+        if (persist) updateConvs(apply);
+        else setConversations(apply);
+      };
+
+      const applyEvent = (event: any) => {
+        if (event?.type === 'text' && typeof event.delta === 'string') {
+          replyText += event.delta;
+        } else if (event?.type === 'issue-draft' && event.draft) {
+          issueDraft = { title: event.draft.title, body: event.draft.body };
+        } else if (event?.type === 'error') {
+          streamError = typeof event.error === 'string' && event.error ? event.error : 'Something went wrong.';
+        }
+        // Legacy one-shot reply ({ kind, reply | draft }), in case an older server answers.
+        else if (event?.kind === 'issue-draft' && event.draft) {
+          issueDraft = { title: event.draft.title, body: event.draft.body };
+        } else if (event?.kind === 'text' && typeof event.reply === 'string') {
+          replyText = event.reply;
+        }
+      };
+
+      // /api/focus-chat streams newline-delimited JSON events (see the comment in that file).
+      if (response.body && (response.headers.get('Content-Type') || '').includes('ndjson')) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (value) buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = done ? '' : lines.pop() ?? '';
+          let changed = false;
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            try {
+              applyEvent(JSON.parse(line));
+              changed = true;
+            } catch {
+              // A malformed line is skipped rather than ending the reply.
+            }
+          }
+          if (changed && (replyText || issueDraft)) showReply(false);
+          if (done) break;
+        }
+      } else {
+        applyEvent(await response.json());
+      }
+
+      if (streamError) {
+        replyText = replyText
+          ? `${replyText}\n\n_The reply was cut off: ${streamError}_`
+          : streamError;
+      }
+      if (!replyText && !issueDraft) replyText = 'Sorry, I could not generate a response.';
+      showReply(true);
     } catch {
       appendMessage(targetId, {
         id: uuidv4(),
