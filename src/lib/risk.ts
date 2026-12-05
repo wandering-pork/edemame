@@ -57,7 +57,9 @@ export function computeCaseRisk(
     reasons.push(`${overdueTasks.length} overdue task${overdueTasks.length !== 1 ? 's' : ''}`);
   }
 
-  // Rule 3: ready_to_lodge with a pending checklist item.
+  // Rule 3: ready_to_lodge with a pending checklist item. A missing checklist is
+  // deliberately NOT a risk: agents may keep their own checklist elsewhere, and the
+  // case screens only show a soft notice for it.
   if (caseItem.stage === 'ready_to_lodge' && checklist) {
     const pending = checklist.filter(c => c.status === 'pending');
     if (pending.length > 0) {

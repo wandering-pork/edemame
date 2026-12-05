@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, FileText, Image as ImageIcon, File as FileIcon, ArrowRight, Pause } from 'lucide-react';
+import { Check, FileText, Image as ImageIcon, File as FileIcon, ArrowRight, Pause, Sparkles } from 'lucide-react';
 import { format } from 'date-fns';
 import type { CaseStage, Client, Deadline, Document, Task } from '../../types';
 import { STAGE_META } from '../../lib/caseStage';
@@ -124,6 +124,8 @@ interface CaseOverviewProps {
   checklistDone: number;
   onOpenChecklist: () => void;
   onGenerateChecklist: () => void;
+  /** The case is at Ready to lodge — only used to show a gentle note when it has no checklist. Never a risk. */
+  readyToLodge?: boolean;
 
   documents: Document[];
   caseId: string;
@@ -146,7 +148,7 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
     currentTask, openTaskCount, totalTaskCount, onOpenTask,
     timeline, hiddenTaskCount, onViewAllTasks, phaseView,
     client, applicant, visaSubclass, visaSubstream, templateTitle, ownerName, openedAt, nextDeadline, description, onEditCase, onOpenDeadlines,
-    checklistRows, checklistTotal, checklistDone, onOpenChecklist, onGenerateChecklist,
+    checklistRows, checklistTotal, checklistDone, onOpenChecklist, onGenerateChecklist, readyToLodge,
     documents, caseId, onOpenDocument, onViewAllFiles, onDocumentUploaded, onRequestCompress,
   } = props;
 
@@ -342,9 +344,18 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
               Document checklist
             </CardTitle>
             {checklistRows.length === 0 ? (
-              <div className="text-[12px] text-ink-faint dark:text-plate-ink-faint">
-                No checklist yet.{' '}
-                <LinkButton onClick={onGenerateChecklist}>Generate one</LinkButton>
+              <div className="text-center py-3">
+                <p className="text-[12px] text-ink-faint dark:text-plate-ink-faint">No checklist is generated yet</p>
+                {readyToLodge && (
+                  <p className="mt-1 text-[11.5px] text-amber-700 dark:text-amber-400">Ready to lodge without a checklist</p>
+                )}
+                <button
+                  type="button"
+                  onClick={onGenerateChecklist}
+                  className="mt-2.5 inline-flex items-center gap-1.5 text-[12px] font-bold px-3.5 py-1.5 rounded-lg bg-edamame hover:bg-edamame-600 text-white transition-colors"
+                >
+                  <Sparkles size={13} /> Generate
+                </button>
               </div>
             ) : (
               <>

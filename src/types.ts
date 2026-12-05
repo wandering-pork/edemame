@@ -517,6 +517,19 @@ export interface DocumentChecklistItem {
    * Type has `autoLink` on, links itself here. Editable at any time.
    */
   documentTypeCode?: string;
+  /**
+   * Set when the agent unlinks a file by hand. Auto-link then leaves this item
+   * alone (it would otherwise just link the same file back), until the checklist
+   * is regenerated. The agent can still link a file by dragging it in or with
+   * "Search for a match".
+   */
+  autoLinkOverridden?: boolean;
+  /**
+   * Set when the agent linked the file themselves (dragged it on, or "Search for a
+   * match"). Auto-link keeps such a link even if the file's Document Type differs
+   * from the item's, and only releases it when the file is deleted.
+   */
+  linkedManually?: boolean;
 }
 
 // ---------------------------------------------------------------------------
