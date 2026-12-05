@@ -27,6 +27,7 @@ import { DocumentTypePicker, DocumentTypeBadge } from '../components/DocumentTyp
 import { EligibilityAssessmentModal } from '../components/visa-advisor/EligibilityAssessmentModal';
 import { useDocumentTypes } from '../contexts/DocumentTypeContext';
 import { recalcAutoLinks, recalcAutoLinkForItem, findMatchForItem, refreshAutoLinks } from '../lib/autoLink';
+import { mergeChecklistEdit } from '../lib/checklistEdit';
 import { SUPPORTED_SUBCLASSES, getCategoriesForSubclass } from '../lib/checklistTemplates';
 import { loadCaseTabsState, saveCaseTabsState, restoreTabsOnEntry } from '../lib/caseTabsStore';
 import { displayCaseNumber } from '../lib/caseNumber';
@@ -429,13 +430,13 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   // Link an existing Case Files document to a checklist item — dragged in from the CASE FILES rail.
   // Files are linked from the case's already-connected local/cloud folder, never uploaded through this tab.
   const handleChecklistLinkDocument = (item: DocumentChecklistItem, documentId: string) => {
-    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: documentId, status: 'linked' } : c));
+    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: documentId, status: 'linked', linkedManually: true } : c));
   };
 
   // Detach the linked file from a checklist item (the file itself is left in the case's document store).
   // Marked overridden so auto-link doesn't just link the same file straight back.
   const handleChecklistUnlink = (item: DocumentChecklistItem) => {
-    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: undefined, status: 'pending', autoLinkOverridden: true } : c));
+    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: undefined, linkedManually: undefined, status: 'pending', autoLinkOverridden: true } : c));
     setDocRefreshKey(k => k + 1);
   };
 
@@ -446,7 +447,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
       toast.info('No matching file in Case Files yet');
       return;
     }
-    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: match.id, status: 'linked' } : c));
+    setChecklist(prev => prev.map(c => c.id === item.id ? { ...c, linkedDocumentId: match.id, status: 'linked', linkedManually: true } : c));
   };
 
   // ---- Checklist Edit mode (rename / add / delete categories and items) ----
@@ -455,8 +456,8 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   const cancelChecklistEdit = () => setChecklistDraft(null);
   const saveChecklistEdit = () => {
     if (!checklistDraft) return;
-    // A new item can already have a matching file waiting for it.
-    setChecklist(recalcAutoLinks(checklistDraft, documents, documentTypes));
+    // Keep links the automatic pass made while editing; a new item can already have a matching file waiting.
+    setChecklist(prev => recalcAutoLinks(mergeChecklistEdit(prev, checklistDraft), documents, documentTypes));
     setChecklistDraft(null);
   };
 
@@ -1176,6 +1177,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     caseTasks,
     checklist,
     clientName: client.name,
+    canGenerateChecklist: getCategoriesForSubclass(visaSubclass || '').length > 0,
   }).map(action => ({
     id: action.id,
     label: action.label,
@@ -1430,6 +1432,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
               checklistDone={uploadedCount}
               onOpenChecklist={() => openOrFocusTab('checklist')}
               onGenerateChecklist={() => openOrFocusTab(getCategoriesForSubclass(visaSubclass || '').length > 0 ? 'checklist-generator' : 'checklist')}
+              readyToLodge={currentCase.stage === 'ready_to_lodge'}
               documents={documents}
               caseId={currentCase.id}
               onOpenDocument={handleChecklistPreview}
@@ -1819,6 +1822,9 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
                   <div className="rounded-xl border border-dashed border-ink/15 dark:border-plate-ink/20 p-12 text-center">
                     <FileText size={26} className="mx-auto mb-2 text-ink-soft/30 dark:text-plate-ink-soft/30" />
                     <p className="text-sm text-ink-faint dark:text-plate-ink-faint">No checklist is generated yet</p>
+                    {currentCase.stage === 'ready_to_lodge' && (
+                      <p className="mt-1 text-[12px] text-amber-700 dark:text-amber-400">Ready to lodge without a checklist</p>
+                    )}
                     {hasDefaultChecklist ? (
                       <button
                         onClick={() => setShowChecklistGenerator(true)}
@@ -2010,13 +2016,15 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
                       >
                         <RefreshCw size={12} /> Refresh
                       </button>
-                      <button
-                        onClick={() => setShowChecklistGenerator(true)}
-                        title="Start again from the default checklist. This replaces the current one."
-                        className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
-                      >
-                        <Sparkles size={12} /> Re-generate
-                      </button>
+                      {hasDefaultChecklist && (
+                        <button
+                          onClick={() => setShowChecklistGenerator(true)}
+                          title="Start again from the default checklist. This replaces the current one."
+                          className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg border border-ink/15 dark:border-plate-ink/20 text-ink-soft dark:text-plate-ink-soft hover:border-edamame hover:text-edamame transition-colors"
+                        >
+                          <Sparkles size={12} /> Re-generate
+                        </button>
+                      )}
                       <button
                         onClick={startChecklistEdit}
                         className="inline-flex items-center gap-1.5 text-[11.5px] font-bold px-2.5 py-1.5 rounded-lg bg-edamame hover:bg-edamame-600 text-white transition-colors"

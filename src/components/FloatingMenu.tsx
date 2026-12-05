@@ -28,21 +28,27 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<MenuPosition | null>(null);
 
-  useLayoutEffect(() => {
-    if (!open || !anchor) { setPos(null); return; }
-    const rect = anchor.getBoundingClientRect();
+  const measure = () => {
+    if (!anchor) return;
     setPos(computeMenuPosition({
-      anchor: rect,
+      anchor: anchor.getBoundingClientRect(),
       menuWidth: width,
       menuHeight: panelRef.current?.scrollHeight ?? 0,
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       align,
     }));
+  };
+
+  useLayoutEffect(() => {
+    if (!open || !anchor) { setPos(null); return; }
+    measure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, anchor, width, align, children]);
 
   useEffect(() => {
     if (!open) return undefined;
+    const focusInside = () => !!panelRef.current?.contains(document.activeElement);
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (panelRef.current?.contains(target) || anchor?.contains(target)) return;
@@ -54,24 +60,34 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({
       onClose();
       anchor?.focus();
     };
+    // While the user is typing in the menu (e.g. the Assign search box), a phone's on-screen
+    // keyboard resizes and scrolls the page. Keep the menu open and re-place it instead.
     const onScroll = (e: Event) => {
       if (panelRef.current?.contains(e.target as Node)) return;
+      if (focusInside()) { measure(); return; }
+      onClose();
+    };
+    const onResize = () => {
+      if (focusInside()) { measure(); return; }
       onClose();
     };
     document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onClose);
+    window.addEventListener('resize', onResize);
     return () => {
       document.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onClose);
+      window.removeEventListener('resize', onResize);
     };
-  }, [open, anchor, onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, anchor, onClose, width, align]);
 
   if (!open || !anchor) return null;
 
+  // Until measured the panel is `opacity: 0`, not `visibility: hidden`: browsers refuse to
+  // focus an element inside a `visibility: hidden` box, which would break autoFocus children.
   return createPortal(
     <div
       ref={panelRef}
@@ -83,7 +99,8 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({
         left: pos?.left ?? 0,
         width,
         maxHeight: pos?.maxHeight,
-        visibility: pos ? 'visible' : 'hidden',
+        opacity: pos ? 1 : 0,
+        pointerEvents: pos ? 'auto' : 'none',
       }}
       className={`z-[70] overflow-y-auto bg-paper-2 dark:bg-plate-card rounded-xl shadow-xl border border-ink/10 dark:border-plate-ink/15 modal-content ${className}`}
     >

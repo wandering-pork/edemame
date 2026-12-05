@@ -524,6 +524,12 @@ export interface DocumentChecklistItem {
    * "Search for a match".
    */
   autoLinkOverridden?: boolean;
+  /**
+   * Set when the agent linked the file themselves (dragged it on, or "Search for a
+   * match"). Auto-link keeps such a link even if the file's Document Type differs
+   * from the item's, and only releases it when the file is deleted.
+   */
+  linkedManually?: boolean;
 }
 
 // ---------------------------------------------------------------------------

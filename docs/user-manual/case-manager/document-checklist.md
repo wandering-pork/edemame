@@ -7,6 +7,9 @@ Evidence: Financial Aspects".
 
 A case doesn't get a checklist until you create one. Until then the **Checklist** tab and the
 Overview's checklist card both say **No checklist is generated yet**, with a **Generate** button.
+If the case is at **Ready to lodge**, a small amber note, "Ready to lodge without a checklist", also
+shows. It's only a heads-up — it doesn't change the case's At Risk status — because you may be
+keeping your checklist somewhere else.
 
 ## Generating a checklist
 
@@ -45,7 +48,8 @@ which opens the same editor on an empty checklist.
 
 ## Re-generating a checklist
 
-Once a case has a checklist, the **Generate** button at the top right becomes **Re-generate**. It
+Once a case has a checklist, the **Generate** button at the top right becomes **Re-generate** (for
+visa types that have a default checklist). It
 goes through the same steps as Generate, but at the end it **replaces the whole checklist** — links,
 statuses and your edits included. Edamame asks you to confirm ("This replaces the whole checklist,
 including linked files and statuses.") before anything is replaced.
@@ -72,9 +76,9 @@ If a Case File's Document Type matches a checklist item's Document Type, and tha
 
 Auto-link is a check that runs when you open the Document Checklist tab — plus whenever you press
 **Refresh** at the top of the tab, and immediately after you change a single item's Document Type.
-It never touches items marked **Verified** or **Waived**, and it leaves a link you made by hand
-alone unless that link has gone stale (the file was deleted, or its Document Type no longer
-matches).
+It never touches items marked **Verified** or **Waived**, and it leaves a file you linked yourself
+(by dragging it on, or with **Search for a match**) alone, whatever that file's Document Type is. A
+link is only released when its file has been deleted.
 
 ### Unlinking a file
 
@@ -84,17 +88,18 @@ its own — not when you open the tab, and not when a new file is uploaded. You 
 yourself at any time:
 
 - Drag a file onto the item (below), or
-- Click **Search for a match**, which appears on an unlinked item that has a Document Type. It links
-  the most recently uploaded Case File with that type, or tells you if there isn't one.
+- Click **Search for a match**, which appears on an item you unlinked by hand and that has a
+  Document Type. It links the most recently uploaded Case File with that type, or tells you if
+  there isn't one.
 
 To hand an item back to auto-link, press **Refresh** at the top of the tab. Refresh checks Case Files
 again and links matching files, **including items you unlinked earlier**. It also tidies up any item
 marked **Linked** that no longer has a file attached, setting it back to **Pending** (or linking a
-matching file if there is one). **Verified** and **Waived** items are never changed. So if you unlinked a wrong
-file on purpose, put it right first — change that file's Document Type in Case files, or drag the
-correct file onto the item — and then press Refresh. A file you linked yourself is kept, and a file
-whose type no longer matches is not linked back. Re-generating the checklist also starts every item
-fresh.
+matching file if there is one). **Verified** and **Waived** items are never changed. So if you
+unlinked a wrong file on purpose, put it right first — change that file's Document Type in Case
+files, or drag the correct file onto the item — and then press Refresh. A file you linked yourself
+is kept, and a file whose type no longer matches is not linked back. Re-generating the checklist
+also starts every item fresh.
 
 ### Dragging files onto checklist items
 

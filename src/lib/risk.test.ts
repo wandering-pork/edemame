@@ -101,6 +101,12 @@ describe('computeCaseRisk', () => {
     expect(risk.atRisk).toBe(false);
   });
 
+  it('rule 3: an empty checklist is never a risk reason (agents may keep their own elsewhere)', () => {
+    const ready = computeCaseRisk(makeCase({ stage: 'ready_to_lodge' }), [], [], [], TODAY);
+    expect(ready.atRisk).toBe(false);
+    expect(ready.reasons).toEqual([]);
+  });
+
   it('rule 4: flags an s56 deadline due within 7 days even beyond the 14-day rule-1 window (n/a here) and inside it', () => {
     const risk = computeCaseRisk(
       makeCase(),

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useRepositories } from '@/contexts/RepositoryContext';
 import { useFirm } from '@/contexts/FirmContext';
 import { canDeleteFirmData } from '@/lib/firmDirectory';
@@ -76,6 +76,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({ caseId, refreshKey, 
   const [editType, setEditType] = useState<string | undefined>(undefined);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const savingRef = useRef(false);
 
   const loadDocuments = useCallback(async () => {
     setLoading(true);
@@ -163,10 +164,14 @@ export const DocumentList: React.FC<DocumentListProps> = ({ caseId, refreshKey, 
   };
 
   const saveEdit = async (doc: Document) => {
+    // Enter bypasses the disabled Save button, so guard here too. A ref, not state: two fast
+    // key presses can both run before a state update lands.
+    if (savingRef.current) return;
     const { ext } = splitFileName(doc.fileName);
     const siblings = documents.filter(d => d.id !== doc.id).map(d => d.fileName);
     const message = validateDocumentBaseName(editBase, ext, siblings);
     if (message) { setEditError(message); return; }
+    savingRef.current = true;
     setSavingEdit(true);
     try {
       const updated: Document = { ...doc, fileName: buildFileName(editBase, ext), documentTypeCode: editType };
@@ -179,6 +184,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({ caseId, refreshKey, 
       console.error('Failed to update document', err);
       setEditError('Couldn’t save your changes. Please try again.');
     } finally {
+      savingRef.current = false;
       setSavingEdit(false);
     }
   };

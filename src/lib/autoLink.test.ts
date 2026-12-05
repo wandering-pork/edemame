@@ -48,6 +48,19 @@ describe('recalcAutoLinkForItem', () => {
     expect(recalcAutoLinkForItem(reset, docs, typesByCode)).toBe(reset);
   });
 
+  it('keeps a hand-made link to a file of a different type, but releases it when the file is deleted', () => {
+    const odd = [doc('o', 'OTH', '2026-01-01T00:00:00Z'), doc('b', 'PPT', '2026-02-01T00:00:00Z')];
+    const manual = item({ status: 'linked', linkedDocumentId: 'o', linkedManually: true });
+    expect(recalcAutoLinkForItem(manual, odd, typesByCode)).toBe(manual);
+    expect(recalcAutoLinkForItem(manual, [odd[1]], typesByCode)).toMatchObject({ linkedDocumentId: 'b', status: 'linked' });
+  });
+
+  it('still replaces an auto-made link to a file of a different type', () => {
+    const odd = [doc('o', 'OTH', '2026-01-01T00:00:00Z'), doc('b', 'PPT', '2026-02-01T00:00:00Z')];
+    const auto = item({ status: 'linked', linkedDocumentId: 'o' });
+    expect(recalcAutoLinkForItem(auto, odd, typesByCode)).toMatchObject({ linkedDocumentId: 'b' });
+  });
+
   it('never touches verified or waived items', () => {
     const verified = item({ status: 'verified' });
     expect(recalcAutoLinkForItem(verified, [doc('a', 'PPT', '2026-01-01T00:00:00Z')], typesByCode)).toBe(verified);

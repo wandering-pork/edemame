@@ -88,11 +88,13 @@ export type QuickAction =
  * recompute on every render, and predictable for the agent.
  */
 export function suggestQuickActions(
-  { currentTask, caseTasks, checklist, clientName }: {
+  { currentTask, caseTasks, checklist, clientName, canGenerateChecklist = true }: {
     currentTask: Task | null;
     caseTasks: Task[];
     checklist: DocumentChecklistItem[];
     clientName: string;
+    /** False when the case's visa type has no default checklist — Generate would open a dead end, so it isn't suggested. */
+    canGenerateChecklist?: boolean;
   },
   limit = 3,
 ): QuickAction[] {
@@ -136,7 +138,7 @@ export function suggestQuickActions(
   }
 
 
-  if (checklist.length === 0) {
+  if (checklist.length === 0 && canGenerateChecklist) {
     actions.push({ id: 'gen-checklist', label: 'Generate checklist', detail: 'No checklist on this case yet', kind: 'open', target: 'checklist-generator' });
   }
 

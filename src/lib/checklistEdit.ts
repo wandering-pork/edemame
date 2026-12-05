@@ -76,3 +76,28 @@ export function addItemToCategory(
     },
   ];
 }
+
+/**
+ * Applies an Edit-mode draft onto the live checklist. The draft decides the
+ * structure and what you edited (which items exist, their names, categories,
+ * descriptions and Document Types); the live checklist decides link state
+ * (status, linked file, the unlink/hand-link flags), so links the automatic pass
+ * made while you were editing aren't lost on Save.
+ */
+export function mergeChecklistEdit(
+  current: DocumentChecklistItem[],
+  draft: DocumentChecklistItem[],
+): DocumentChecklistItem[] {
+  const liveById = new Map(current.map(i => [i.id, i]));
+  return draft.map(item => {
+    const live = liveById.get(item.id);
+    if (!live) return item;
+    return {
+      ...item,
+      status: live.status,
+      linkedDocumentId: live.linkedDocumentId,
+      autoLinkOverridden: live.autoLinkOverridden,
+      linkedManually: live.linkedManually,
+    };
+  });
+}

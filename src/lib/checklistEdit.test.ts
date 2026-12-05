@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { DocumentChecklistItem } from '../types';
 import {
-  groupChecklist, validateCategoryName, renameCategory, removeCategory, renameItem, removeItem, addItemToCategory,
+  groupChecklist, validateCategoryName, renameCategory, removeCategory, renameItem, removeItem, addItemToCategory, mergeChecklistEdit,
 } from './checklistEdit';
 
 const item = (id: string, category: string | undefined, label = id): DocumentChecklistItem => ({
@@ -61,5 +61,29 @@ describe('edits', () => {
     const added = next[next.length - 1];
     expect(added).toMatchObject({ label: 'Reference', category: 'Skills', status: 'pending', manuallyAdded: true, documentTypeCode: 'REF' });
     expect(addItemToCategory(items, { caseId: 'c1', category: 'Skills', label: ' ' })).toBe(items);
+  });
+});
+
+describe('mergeChecklistEdit', () => {
+  it('keeps links made while editing, but takes names, categories and structure from the draft', () => {
+    const original = [item('a', 'Identity', 'Passport'), item('b', 'Identity', 'Birth')];
+    const draft = [
+      { ...original[0], label: 'Passport copy', category: 'Who they are' },
+      { ...original[1] },
+      item('n', 'Who they are', 'New one'),
+    ];
+    const live = [
+      { ...original[0], status: 'linked' as const, linkedDocumentId: 'doc-1', linkedManually: true },
+      { ...original[1], status: 'pending' as const, autoLinkOverridden: true },
+    ];
+    const merged = mergeChecklistEdit(live, draft);
+    expect(merged[0]).toMatchObject({ label: 'Passport copy', category: 'Who they are', status: 'linked', linkedDocumentId: 'doc-1', linkedManually: true });
+    expect(merged[1]).toMatchObject({ status: 'pending', autoLinkOverridden: true });
+    expect(merged[2]).toBe(draft[2]);
+  });
+
+  it('drops an item the draft deleted', () => {
+    const live = [item('a', 'Identity'), item('b', 'Identity')];
+    expect(mergeChecklistEdit(live, [live[0]]).map(i => i.id)).toEqual(['a']);
   });
 });

@@ -857,6 +857,7 @@ function checklistToRow(userId: string, firmId: string, caseId: string, i: Docum
     manually_added: i.manuallyAdded ?? null,
     document_type_code: i.documentTypeCode ?? null,
     auto_link_overridden: i.autoLinkOverridden ?? null,
+    linked_manually: i.linkedManually ?? null,
   };
 }
 
@@ -873,6 +874,7 @@ function rowToChecklistItem(row: any): DocumentChecklistItem {
     manuallyAdded: row.manually_added ?? undefined,
     documentTypeCode: row.document_type_code ?? undefined,
     autoLinkOverridden: row.auto_link_overridden ?? undefined,
+    linkedManually: row.linked_manually ?? undefined,
   };
 }
 

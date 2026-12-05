@@ -78,31 +78,31 @@ export function recalcAutoLinkForItem(
   // link whose file has since been deleted, which would otherwise dangle.
   if (item.autoLinkOverridden) {
     if (item.linkedDocumentId && !documents.some(d => d.id === item.linkedDocumentId)) {
-      return { ...item, linkedDocumentId: undefined, status: 'pending' };
+      return { ...item, linkedDocumentId: undefined, linkedManually: undefined, status: 'pending' };
     }
     return item;
   }
 
   if (item.status === 'linked' && item.linkedDocumentId) {
     const linked = documents.find(d => d.id === item.linkedDocumentId);
-    const isStale = !linked || (!!item.documentTypeCode && linked.documentTypeCode !== item.documentTypeCode);
+    // A link the agent made themselves is kept whatever the file's type is; only a deleted file releases it.
+    const isStale = !linked || (!item.linkedManually && !!item.documentTypeCode && linked.documentTypeCode !== item.documentTypeCode);
     if (!isStale) return item;
   }
 
   const match = bestMatchFor(item, documents, typesByCode);
   if (!match) return item;
   if (item.linkedDocumentId === match.id && item.status === 'linked') return item;
-  return { ...item, linkedDocumentId: match.id, status: 'linked' };
+  return { ...item, linkedDocumentId: match.id, status: 'linked', linkedManually: undefined };
 }
 
 /**
  * The Checklist tab's Refresh button: hand the items you unlinked back to
  * auto-link, put any "Linked" item that has no file behind it back to Pending,
- * then run the normal pass. Verified and Waived are never touched. Safe by
- * construction — a link you made
- * yourself (dragged in, or a different file than auto-link would pick) is only
- * re-pointed when it is stale, and a file you've since given another Document
- * Type no longer matches. So fix the type or link the right file first, then
+ * then run the normal pass. Verified and Waived are never touched. A link you
+ * made yourself (dragged in, or "Search for a match" — `linkedManually`) is kept
+ * even when the file's Document Type differs, and only released when its file is
+ * deleted. So fix a wrong file's type or link the right file first, then
  * Refresh. Returns the original array (by identity) when nothing changed.
  */
 export function refreshAutoLinks(
@@ -120,7 +120,7 @@ export function refreshAutoLinks(
     if (!item.autoLinkOverridden && !dangling) return item;
     changed = true;
     const { autoLinkOverridden: _released, ...rest } = item;
-    return dangling ? { ...rest, status: 'pending' as const, linkedDocumentId: undefined } : rest;
+    return dangling ? { ...rest, status: 'pending' as const, linkedDocumentId: undefined, linkedManually: undefined } : rest;
   });
   const relinked = recalcAutoLinks(released, documents, documentTypes);
   return changed || relinked !== released ? relinked : items;

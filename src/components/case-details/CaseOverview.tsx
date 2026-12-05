@@ -124,6 +124,8 @@ interface CaseOverviewProps {
   checklistDone: number;
   onOpenChecklist: () => void;
   onGenerateChecklist: () => void;
+  /** The case is at Ready to lodge — only used to show a gentle note when it has no checklist. Never a risk. */
+  readyToLodge?: boolean;
 
   documents: Document[];
   caseId: string;
@@ -146,7 +148,7 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
     currentTask, openTaskCount, totalTaskCount, onOpenTask,
     timeline, hiddenTaskCount, onViewAllTasks, phaseView,
     client, applicant, visaSubclass, visaSubstream, templateTitle, ownerName, openedAt, nextDeadline, description, onEditCase, onOpenDeadlines,
-    checklistRows, checklistTotal, checklistDone, onOpenChecklist, onGenerateChecklist,
+    checklistRows, checklistTotal, checklistDone, onOpenChecklist, onGenerateChecklist, readyToLodge,
     documents, caseId, onOpenDocument, onViewAllFiles, onDocumentUploaded, onRequestCompress,
   } = props;
 
@@ -344,6 +346,9 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
             {checklistRows.length === 0 ? (
               <div className="text-center py-3">
                 <p className="text-[12px] text-ink-faint dark:text-plate-ink-faint">No checklist is generated yet</p>
+                {readyToLodge && (
+                  <p className="mt-1 text-[11.5px] text-amber-700 dark:text-amber-400">Ready to lodge without a checklist</p>
+                )}
                 <button
                   type="button"
                   onClick={onGenerateChecklist}
