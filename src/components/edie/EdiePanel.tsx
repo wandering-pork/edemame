@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Plus, Send, Github, Check, X, ChevronDown } from 'lucide-react';
+import { Sparkles, Plus, Send, Square, Github, Check, X, ChevronDown } from 'lucide-react';
 import { BrandImage } from '../BrandImage';
 import { shortcutLabel } from '../../lib/shortcutLabel';
 import { format } from 'date-fns';
@@ -229,6 +229,8 @@ interface EdiePanelProps {
   setChatInput: (v: string) => void;
   isSending: boolean;
   onSend: () => void;
+  /** Stops the reply Edie is writing (shown in place of Send while one is). */
+  onStop: () => void;
   chatEndRef: React.RefObject<HTMLDivElement>;
   /** Focused when the panel opens. */
   inputRef: React.RefObject<HTMLInputElement>;
@@ -288,6 +290,7 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
   setChatInput,
   isSending,
   onSend,
+  onStop,
   chatEndRef,
   inputRef,
   filingIssueMessageId,
@@ -417,7 +420,8 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
             ))}
           </div>
         )}
-        {isSending && (
+        {/* Once Edie's reply starts streaming in, it replaces the typing dots. */}
+        {isSending && activeConv?.messages[activeConv.messages.length - 1]?.role !== 'assistant' && (
           <div className="flex items-center gap-1 pl-1 mt-4" aria-label="Edie is replying">
             <span className="w-1.5 h-1.5 rounded-full bg-ink/20 dark:bg-plate-ink/20 animate-bounce" style={{ animationDelay: '0ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-ink/20 dark:bg-plate-ink/20 animate-bounce" style={{ animationDelay: '120ms' }} />
@@ -440,14 +444,27 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
           aria-label="Message Edie"
           className="flex-1 min-w-0 bg-paper dark:bg-plate border border-ink/15 dark:border-plate-ink/20 rounded-lg px-3 py-2 text-[12.5px] text-ink dark:text-plate-ink-soft placeholder-ink-soft/50 dark:placeholder-plate-ink-soft/50 outline-none focus:border-edamame focus-ring transition-all"
         />
-        <button
-          onClick={onSend}
-          disabled={!chatInput.trim() || isSending}
-          aria-label="Send"
-          className="btn-press flex-shrink-0 w-8 h-8 rounded-lg bg-edamame hover:bg-edamame-600 text-white flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-        >
-          <Send size={14} />
-        </button>
+        {isSending ? (
+          <button
+            type="button"
+            onClick={onStop}
+            aria-label="Stop reply"
+            title="Stop reply"
+            className="btn-press flex-shrink-0 w-8 h-8 rounded-lg bg-ink/80 hover:bg-ink dark:bg-plate-ink/80 dark:hover:bg-plate-ink text-paper dark:text-plate flex items-center justify-center transition-colors"
+          >
+            <Square size={12} fill="currentColor" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onSend}
+            disabled={!chatInput.trim()}
+            aria-label="Send"
+            className="btn-press flex-shrink-0 w-8 h-8 rounded-lg bg-edamame hover:bg-edamame-600 text-white flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            <Send size={14} />
+          </button>
+        )}
       </div>
     </div>
   );

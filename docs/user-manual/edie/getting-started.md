@@ -38,6 +38,12 @@ finish and send.
 These general chats aren't tied to a case, so they're kept only until you close or refresh the
 browser tab. To keep a conversation, have it on the case it's about.
 
+## Stopping a reply
+
+Edie's reply appears as it's written. While it's writing, the send button becomes a **Stop**
+button (a square). Click it to stop the reply: whatever Edie had written so far is kept, marked
+_Stopped._, and you can send your next message straight away.
+
 ## Reporting a problem or asking for a feature
 
 In any Edie chat, describe something that doesn't work as documented, or a feature you'd like.

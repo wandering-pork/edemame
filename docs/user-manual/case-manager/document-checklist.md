@@ -1,20 +1,20 @@
 # Document Checklist & the Document Checklist Generator
 
-The **Document Checklist** tab (opened from the **Checklist** tab, or **Open checklist** on the Overview — this is the renamed and
+The **Document Checklist** tab (open it from the tab row, or **Open Document Checklist** on the Overview — this is the renamed and
 upgraded version of the old "Documents" tab) tracks every document a case needs, grouped into
 collapsible categories such as "482 — Sponsor & Nomination Documents" or "820/801 — Relationship
 Evidence: Financial Aspects".
 
-A case doesn't get a checklist until you create one. Until then the **Checklist** tab and the
-Overview's checklist card both say **No checklist is generated yet**, with a **Generate** button.
-If the case is at **Ready to lodge**, a small amber note, "Ready to lodge without a checklist", also
-shows. It's only a heads-up — it doesn't change the case's At Risk status — because you may be
+A case doesn't get a checklist until you create one. Until then the **Document Checklist** tab says
+**No checklist is generated yet**, with a **Generate** button, and the Overview's checklist ring says
+**No checklist yet**, with **Generate checklist**. If the case is at **Ready to lodge**, a small amber
+note, "Ready to lodge without a checklist", also shows in both places. It's only a heads-up — it doesn't change the case's At Risk status — because you may be
 keeping your checklist somewhere else.
 
 ## Generating a checklist
 
-Click **Generate** — in the middle of the **Checklist** tab, or on the Overview's checklist card —
-to open the **Document Checklist Generator**:
+Click **Generate** in the middle of the **Document Checklist** tab, or **Generate checklist** on the
+Overview's checklist ring, to open the **Document Checklist Generator**:
 
 1. **Select categories** — pick one or more document categories relevant to the case (categories
    are the per-visa-subclass subsections of the system default checklist, e.g. "186 — Applicant:

@@ -53,6 +53,7 @@ export const EdieGeneral: React.FC = () => {
       setChatInput={chat.setChatInput}
       isSending={chat.isSending}
       onSend={chat.sendMessage}
+      onStop={chat.stopReply}
       chatEndRef={chat.chatEndRef}
       inputRef={inputRef}
       filingIssueMessageId={chat.filingIssueMessageId}
