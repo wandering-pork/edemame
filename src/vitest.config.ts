@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    // The default pattern (src/ only) plus the root-level api/ serverless functions' tests.
+    // Vitest runs from src/, so tests for the root-level api/ functions need adding explicitly.
     include: ['**/*.{test,spec}.?(c|m)[jt]s?(x)', '../api/**/*.test.ts'],
   },
 });
