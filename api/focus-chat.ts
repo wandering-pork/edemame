@@ -3,6 +3,7 @@ import { getUserManualContext } from "./_lib/userManual";
 import { searchGithubIssues } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
 import { AI_BUSY_MESSAGE, GeminiStreamTimeout, geminiDeadline, geminiFailure, readGeminiStream, streamGemini } from "./_lib/gemini";
+import { MAX_ISSUES_PER_SESSION, buildContextBlock, buildSystemPrompt, extractUsage, withContextBlock } from "./_lib/focusChatPrompt";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -15,14 +16,8 @@ interface VercelResponse extends ServerResponse {
   json(data: any): VercelResponse;
 }
 
-// Per-session cap on how many issues the agent will *offer* to file from a
-// single Focus Mode conversation. This only steers the model's own behaviour
-// (via the system prompt below) and the `issuesFiledInSession` count it's
-// computed from is client-supplied -- it is NOT a security control. The real,
-// server-enforced per-user daily cap lives in api/file-github-issue.ts,
-// backed by the `agent_issue_filings` table, since that's the endpoint with
-// the actual side effect.
-const MAX_ISSUES_PER_SESSION = 3;
+// MAX_ISSUES_PER_SESSION (the per-session cap on issues the agent will *offer* to file -- a UX
+// nicety, not a security control) lives in api/_lib/focusChatPrompt.ts with the prompt it steers.
 
 // Safety valve on the search -> draft function-calling loop so a confused
 // model can't spin forever burning Gemini calls on one chat turn.
@@ -76,42 +71,6 @@ const tools = [
     ],
   },
 ];
-
-function buildSystemPrompt(caseContext: string | undefined, userManualContext: string, issuesFiledInSession: number): string {
-  const remaining = Math.max(0, MAX_ISSUES_PER_SESSION - issuesFiledInSession);
-  return `You are Edie, Edamame's case assistant: an expert AI assistant for Australian immigration lawyers and migration agents. If asked, your name is Edie.
-
-Tone: professional and concise, as for a legal practice. No emoji or jokes. Never state a visa outcome as certain; eligibility is decided by the Department of Home Affairs.
-
-You are working inside the Edie panel. When ACTIVE CASE CONTEXT is given below, you are helping with that case; otherwise the user is on a page with no case open, so don't assume one (suggest opening the case if they ask about a specific case). Your role is to:
-- Answer questions about visa requirements, processes, and timelines
-- Help draft correspondence and document checklists
-- Analyse case circumstances and flag risks or opportunities
-- Reference Australian Department of Home Affairs policy accurately
-- Suggest next steps based on case progress
-- Answer "how do I…" / training questions about the Edamame product itself using the USER MANUAL below
-
-${caseContext ? `ACTIVE CASE CONTEXT:\n${caseContext}\n` : ''}
-${userManualContext ? `USER MANUAL (authoritative reference for how Edamame is meant to work — use this to answer product training questions and to judge whether described behaviour matches what is documented):\n${userManualContext}\n` : ''}
-When asked how to use a feature, base your answer on the USER MANUAL content above. If the manual does not cover something, say so honestly instead of guessing.
-
-## Defect / feature-request reporting
-
-On every user turn, silently classify it against the USER MANUAL into exactly one of:
-- **Normal Question** — covered by the manual, or general legal/product Q&A. Just answer normally. Do not call any tool.
-- **Defect** — the user describes Edamame product behaviour that directly contradicts what the USER MANUAL says should happen.
-- **Feature Request** — the user describes a product capability that is not covered by the USER MANUAL at all.
-- **None** — unrelated chatter. Just answer normally. Do not call any tool.
-
-If you classify the turn as Defect or Feature Request:
-1. Call \`search_github_issues\` with a few keywords from the user's description to check for an existing issue.
-2. If the search results contain a clear match, DO NOT draft a new issue. Instead reply in plain text telling the user the item is already tracked (for a defect: something like "This is in the queue and will be fixed."; for a feature: "This has already been requested.") and include the existing issue's markdown link, e.g. [#42](https://github.com/wandering-pork/edemame/issues/42).
-3. If there is no match, call \`draft_github_issue\` with a title formatted as "Potential defect: [summary]" or "New feature request: [summary]" and a clear markdown body summarising what the user described and why it looks like a gap against the manual. Do not include any client-identifying details in the body.
-4. Never call \`draft_github_issue\` if you were not able to call \`search_github_issues\` first for the same turn.
-5. This chat session has ${remaining} of ${MAX_ISSUES_PER_SESSION} agent-filed issue slots remaining. If 0 remain, do not call \`draft_github_issue\` — instead tell the user the per-session limit for agent-filed issues has been reached and suggest they file the issue manually.
-
-Keep responses concise but complete. Use markdown formatting for lists and headings. When referencing specific policy, cite the relevant legislative instrument or policy guidance.`;
-}
 
 /** Thrown when Gemini didn't succeed, carrying its status so the handler can answer properly. */
 class GeminiCallError extends Error {
@@ -169,13 +128,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const filedCount = typeof issuesFiledInSession === "number" ? issuesFiledInSession : 0;
   const userManualContext = getUserManualContext();
-  const systemPrompt = buildSystemPrompt(caseContext, userManualContext, filedCount);
+  // Identical for every user, case and turn, so Gemini can reuse it as a cached prefix. The parts
+  // that vary (open case, remaining issue slots) go in a <context> block at the start of the
+  // conversation instead.
+  const systemPrompt = buildSystemPrompt(userManualContext);
 
-  // Convert chat history to Gemini `contents` format.
-  const contents: any[] = messages.map((m: { role: string; content: string }) => ({
+  // Convert chat history to Gemini `contents` format, with the context block ahead of it.
+  const history = messages.map((m: { role: string; content: string }) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
   }));
+  const contents: any[] = withContextBlock(history, buildContextBlock(caseContext, filedCount));
 
   // One deadline across every turn of the tool loop below, so a slow multi-step reply still
   // finishes well inside Vercel's function limit instead of being killed mid-way.
@@ -233,9 +196,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let functionCall: { name: string; args: any } | null = null;
       let firstChunkMs: number | null = null;
       let turnHadText = false;
+      let usageMetadata: unknown = null;
 
       for await (const chunk of readGeminiStream(response, { deadline, signal: clientGone.signal })) {
         if (firstChunkMs === null) firstChunkMs = msSince(turnStart);
+        // Gemini repeats usageMetadata on stream chunks; the last one has the turn's final counts.
+        if (chunk.usageMetadata) usageMetadata = chunk.usageMetadata;
         const parts: any[] = chunk.candidates?.[0]?.content?.parts || [];
         for (const part of parts) {
           if (part.thought) continue; // thought summaries aren't part of the reply
@@ -256,6 +222,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         `[focus-chat] turn ${turn}: first chunk ${firstChunkMs ?? "-"}ms, total ${msSince(turnStart)}ms` +
           (functionCall ? `, called ${functionCall.name}` : ""),
       );
+      // Token counts only (no prompt or reply text), so the prompt-cache hit rate can be checked in
+      // the Vercel logs: cachedContentTokenCount should be close to the manual's size on a warm cache.
+      const usage = extractUsage(usageMetadata);
+      if (usage) console.info(`[focus-chat] turn ${turn} usage`, JSON.stringify(usage));
 
       if (!functionCall || clientGone.signal.aborted) break;
 
