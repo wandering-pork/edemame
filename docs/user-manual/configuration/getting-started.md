@@ -66,7 +66,9 @@ protects the code and description, not this preference.
 Turning Auto-link on or off doesn't rewrite existing checklists there and then. It applies the next
 time someone opens (or presses **Refresh** on) a case's Document Checklist tab. Items already marked
 **Verified** or **Waived** are never changed by auto-link at all — those record a decision a person
-made, and a later upload or settings change must not quietly overwrite it.
+made, and a later upload or settings change must not quietly overwrite it. The same goes for an item
+you unlinked by hand: auto-link leaves it alone until you press **Refresh** on the Checklist tab,
+which hands it back (use **Search for a match** or drag a file onto it in the meantime).
 
 ## Visa Types
 

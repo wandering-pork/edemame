@@ -199,8 +199,12 @@ header (or press **Ctrl+J**) for suggested next steps, AI skills and the case ch
 work, and [Document Checklist](./document-checklist.md) for the renamed/upgraded
 Documents tab and the Document Checklist Generator tool.
 
-Every file attached to the case is on the **Case files** tab, where you can upload, preview,
-download, and delete them (the tab after **Tasks**). The **Case files** tab also has the
+Every file attached to the case is on the **Case files** tab (the tab after **Tasks**), shown as a
+table with **Document Name**, **Document Type**, **Size** and **Uploaded** (date and time) columns.
+You can upload, preview, download and delete files there. Click the pencil (**Edit**) on a row to
+change a file's **name** and **Document Type** — the other columns are read-only. Edamame keeps the
+file's extension when you rename it, and a file can't be given the same name as another file in the
+case. The **Case files** tab also has the
 document tools: **Compress documents**, **Run Crusher** (supported subclasses) and **820 Bundle
 Builder** (subclass 820). To link files to checklist items, open the **Document Checklist** tab and click
 **Case Files** to show the files beside the checklist, then drag a file onto an item (see Document
@@ -249,7 +253,9 @@ to, or the case start date if none) or **Reject** (it's dismissed).
 Each task row has a small tick to toggle **Done** (click again to reopen), and a status menu — the
 **⋮** button that appears on hover — offering **Not started**, **In progress**, **Waiting on
 client**, **Waiting on third party**, and **Not applicable**. The menu also has **Set to today**,
-**Assign to…**, and **Edit** shortcuts. Choosing **Not applicable** asks for a short reason inline
+**Assign to…**, and **Edit** shortcuts, and a **Delete** option. The menu always opens in full on top
+of the page — it is never cut off, even for the last task in a list (it opens upward when there's no
+room below). Choosing **Not applicable** asks for a short reason inline
 before it's applied. Any status other than Not started/Done shows as a small coloured chip next to
 the task's title (Not applicable's chip shows its reason as a tooltip on hover or keyboard focus),
 so you can scan a case's task list and see what's blocked or in progress without opening anything.

@@ -79,7 +79,8 @@ interface CaseOverviewProps {
   checklistRows: ChecklistCategorySummary[];
   onOpenChecklist: () => void;
   onGenerateChecklist: () => void;
-
+  /** The case is at Ready to lodge — only used for a gentle note when it has no checklist. Never a risk. */
+  readyToLodge?: boolean;
 }
 
 /**
@@ -100,7 +101,7 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
     currentTask, openTaskCount, totalTaskCount, onOpenTask,
     timeline, hiddenTaskCount, onViewAllTasks, pathStages, closed, outcome, onCompleteStage,
     client, applicant, visaSubclass, visaSubstream, templateTitle, ownerName, openedAt, description, onEditCase,
-    checklistRows, onOpenChecklist, onGenerateChecklist,
+    checklistRows, onOpenChecklist, onGenerateChecklist, readyToLodge,
   } = props;
 
   const anyWaived = checklistRows.some(r => r.waived > 0);
@@ -119,6 +120,7 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
           checklistRows={checklistRows}
           onOpenChecklist={onOpenChecklist}
           onGenerateChecklist={onGenerateChecklist}
+          readyToLodge={readyToLodge}
         />
 
         <section className={`${cardCls} min-w-0 md:col-span-2 xl:col-span-1`}>

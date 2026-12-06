@@ -11,7 +11,8 @@ Opening a case lands you on the **Overview** tab — a one-screen summary of whe
   The **Document checklist** ring shows how many documents are in and how many are still to
   collect, and once any are in, how many are verified and how many are linked but not yet verified.
   **Open Document Checklist** opens the Document Checklist tab (or **Generate checklist** if the
-  case has none yet).
+  case has none yet; a case at **Ready to lodge** with no checklist also shows a small amber "Ready
+  to lodge without a checklist" note — a heads-up only, never an At Risk reason).
 - **Progress path** — under the rings, one chevron per **stage** of the case's journey
   (Consultation, Prerequisites, Preparing for lodgement, …; see Configuration → Stages), in stage
   order. Finished stages are pale green with a tick, the **current stage** (the stage of the current
@@ -91,7 +92,9 @@ case:
 
 - **Case files** tab: **Compress documents** (the Document Compressor), **Run Crusher** (supported
   subclasses only) and **820 Bundle Builder** (subclass 820 only).
-- **Document Checklist** tab: **Generate** (the Document Checklist Generator).
+- **Document Checklist** tab: **Generate** (the Document Checklist Generator) when there's no
+  checklist yet; once there is one, **Re-generate** (replaces it; only for visa types that have a
+  default checklist) and **Edit**.
  When you come back to a case, it reopens on the tab you
 were last using.
 

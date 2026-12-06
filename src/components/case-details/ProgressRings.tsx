@@ -70,11 +70,13 @@ interface ProgressRingsProps {
   checklistRows: ChecklistCategorySummary[];
   onOpenChecklist: () => void;
   onGenerateChecklist: () => void;
+  /** The case is at Ready to lodge — only used for a gentle note when it has no checklist. Never a risk. */
+  readyToLodge?: boolean;
 }
 
 export const ProgressRings: React.FC<ProgressRingsProps> = ({
   tasksDone, tasksTotal, stages, currentTask, closed, onOpenTasks, onOpenTask,
-  checklistRows, onOpenChecklist, onGenerateChecklist,
+  checklistRows, onOpenChecklist, onGenerateChecklist, readyToLodge,
 }) => {
   const sum = (key: 'verified' | 'linked' | 'pending' | 'waived' | 'total') => checklistRows.reduce((n, r) => n + r[key], 0);
   const verified = sum('verified');
@@ -130,6 +132,9 @@ export const ProgressRings: React.FC<ProgressRingsProps> = ({
             <>
               <div className={headlineCls}>No checklist yet</div>
               <div className={subCls}>Generate one from the case's visa.</div>
+              {readyToLodge && (
+                <div className="text-[11.5px] text-amber-700 dark:text-amber-400">Ready to lodge without a checklist</div>
+              )}
               <button type="button" onClick={onGenerateChecklist} className={linkCls}>Generate checklist</button>
             </>
           ) : (

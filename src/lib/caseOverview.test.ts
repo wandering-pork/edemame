@@ -96,6 +96,11 @@ describe('suggestQuickActions', () => {
     expect(actions.map(a => a.id)).toEqual(['plan', 'gen-checklist']);
   });
 
+  it('does not suggest generating a checklist when the visa type has no default one', () => {
+    const actions = suggestQuickActions({ caseTasks: [], checklist: [], clientName: 'X', currentTask: null, canGenerateChecklist: false });
+    expect(actions.map(a => a.id)).toEqual(['plan']);
+  });
+
   it('never repeats actions that already have a home on the page', () => {
     const checklist = [makeItem('1', 'pending')];
     const ids = suggestQuickActions({ ...base, currentTask: base.caseTasks[0], checklist }, 10).map(a => a.id);
