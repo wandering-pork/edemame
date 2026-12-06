@@ -9,5 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // The default pattern (src/ only) plus the root-level api/ serverless functions' tests.
+    include: ['**/*.{test,spec}.?(c|m)[jt]s?(x)', '../api/**/*.test.ts'],
   },
 });

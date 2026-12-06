@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { estimateCostUsd } from "./_lib/aiPricing";
+import { estimateCostUsd, usageFromGemini } from "./_lib/aiPricing";
 import { verifySupabaseUser } from "./_lib/auth";
 import { validateEligibilityInput } from "./_lib/eligibilityInput";
-import { callGemini, geminiFailure } from "./_lib/gemini";
+import { callGemini, geminiCallInfo, geminiFailure } from "./_lib/gemini";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -99,12 +99,15 @@ For each one give a verdict, the reasons for it, and any gaps (missing requireme
     const usageMetadata = data.usageMetadata;
     const promptTokens = usageMetadata?.promptTokenCount ?? 0;
     const candidatesTokens = usageMetadata?.candidatesTokenCount ?? 0;
+    // Priced against the model that actually answered (primary or fallback). The client's usage
+    // shape still wants a number, so an unpriced model reads as 0 here; the ledger (U.3) stores null.
+    const { costUsd } = estimateCostUsd(geminiCallInfo(response).model, usageFromGemini(usageMetadata));
     const usage = usageMetadata
       ? {
           promptTokens,
           candidatesTokens,
           totalTokens: usageMetadata?.totalTokenCount ?? promptTokens + candidatesTokens,
-          estimatedCostUsd: estimateCostUsd(promptTokens, candidatesTokens),
+          estimatedCostUsd: costUsd ?? 0,
         }
       : null;
 
