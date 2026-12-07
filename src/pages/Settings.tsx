@@ -16,6 +16,7 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { saveHandle } from '@/lib/folderHandleStore';
 import { FIRM_JOB_TITLES, firmJobTitleLabel, firmRoleLabel } from '@/lib/firmDirectory';
 import { friendlyInviteError } from '@/lib/firmInvites';
+import { flushUsageEvents, track } from '@/services/usageTracking';
 
 const initialsOf = (s: string) =>
   s
@@ -207,6 +208,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
       setSwitchProgress('Finishing up...');
       try {
         await updateProfile({ storageMode: 'cloud' });
+        track('storage_mode_set', { from: 'local', to: 'cloud' });
       } catch (err) {
         console.error('Copied all data to cloud but failed to update storageMode on the profile:', err);
         setSwitchError('Your data was copied to the cloud, but we could not finish switching modes. Please try again — a retry clears and recopies cleanly.');
@@ -214,6 +216,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
         setSwitchProgress(null);
         return;
       }
+      await flushUsageEvents();
       window.location.reload();
     } catch (err) {
       console.error('Failed to switch storage mode to cloud:', err);
@@ -264,6 +267,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
       try {
         await saveHandle(user!.id, handle);
         await updateProfile({ storageMode: 'local', linkedFolderName: handle.name, linkedAt: new Date().toISOString() });
+        track('storage_mode_set', { from: 'cloud', to: 'local' });
       } catch (err) {
         console.error(`Copied all data into "${handle.name}" but failed to finish switching storageMode to local:`, err);
         setSwitchError(`Your data was copied into "${handle.name}", but we could not finish switching modes. Please try again.`);
@@ -271,6 +275,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
         setSwitchProgress(null);
         return;
       }
+      await flushUsageEvents();
       window.location.reload();
     } catch (err) {
       console.error('Failed to switch storage mode to local:', err);

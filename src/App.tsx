@@ -15,6 +15,7 @@ import { Clients } from './pages/Clients';
 import { VisaAdvisor } from './pages/VisaAdvisor';
 import { openCaseFromAdvisor, OpenCaseParams, OpenCaseOutcome } from './lib/openCaseFromAdvisor';
 import { generateTasksFromCase } from './services/geminiService';
+import { flushUsageEvents, track, trackAppOpened } from './services/usageTracking';
 import { Templates } from './pages/Templates';
 import Configuration from './pages/Configuration';
 import { Settings } from './pages/Settings';
@@ -207,6 +208,16 @@ const AppShell: React.FC = () => {
         setNotifications(notifs);
         setActivity(activityEvents);
         setDeadlines(deadlineRecords);
+
+        // Usage tracking U.4 (no-op unless VITE_USAGE_TRACKING_ENABLED): once per user per day.
+        // Counts only in local mode, where the server has no other way to see them; documents
+        // have no getAll(), so files_total is left out rather than fetched per case.
+        trackAppOpened(
+          currentUserId,
+          storageMode === 'local'
+            ? { cases_total: cs.length, cases_open: cs.filter(c => !isCaseClosed(c)).length, clients_total: cl.length }
+            : undefined,
+        );
       } catch (err) {
         console.error('Failed to load data from repositories:', err);
         if (!cancelled) {
@@ -428,6 +439,9 @@ const AppShell: React.FC = () => {
         subjectId: updated.id,
         summary: `Case "${updated.title}" moved from ${CASE_STAGE_LABELS[prev.stage]} to ${CASE_STAGE_LABELS[updated.stage]}.`,
       });
+    }
+    if (prev && prev.stage !== 'closed' && updated.stage === 'closed') {
+      track('case_closed', { caseId: updated.id, outcome: updated.outcome });
     }
     if (prev && shouldNotifyAssignment(prev.caseOwner, updated.caseOwner, currentUserId)) {
       notifyAssignment('case', updated.id);
@@ -735,6 +749,7 @@ const AppShell: React.FC = () => {
     }
     const visaSubclass = caseWithOwner.visaSubclass ?? templates.find(t => t.id === caseWithOwner.templateId)?.visaSubclass;
     pushUsageEvent({ type: 'case_created', metadata: { visaSubclass, templateId: caseWithOwner.templateId } });
+    track('case_opened', { caseId: caseWithOwner.id, visaSubclass, templateId: caseWithOwner.templateId });
 
     // Case creation with an explicit owner/assignee is another "assignment
     // changed to someone else" moment — see Step 1 · 1G.7's plan. Only the
@@ -891,6 +906,7 @@ const AppShell: React.FC = () => {
     await repos.clients.create(client);
     setClients(prev => [...prev, client]);
     pushUsageEvent({ type: 'client_created' });
+    track('client_created');
   }, [repos, pushUsageEvent]);
 
   const handleEligibilityChecked = useCallback((usage: { promptTokens: number; candidatesTokens: number; totalTokens: number; estimatedCostUsd: number }) => {
@@ -1263,6 +1279,7 @@ const StorageGate: React.FC = () => {
 
   const handleOnboardingComplete = async (mode: StorageMode) => {
     await completeOnboarding(mode);
+    track('storage_mode_set', { to: mode });
   };
 
   // Escape hatch for the "cloud isn't configured" dead end below: cloud is
@@ -1275,6 +1292,8 @@ const StorageGate: React.FC = () => {
     setSwitchingToLocal(true);
     try {
       await updateProfile({ storageMode: 'local' });
+      track('storage_mode_set', { from: 'cloud', to: 'local' });
+      await flushUsageEvents();
       window.location.reload();
     } catch {
       setSwitchingToLocal(false);
