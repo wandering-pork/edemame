@@ -27,6 +27,17 @@ export interface ModelPricing {
 const GEMINI_FLASH_INTRO: Omit<ModelPricing, 'version'> = { inputPerM: 0.75, cachedInputPerM: 0.075, outputPerM: 3.75 };
 const GEMINI_FLASH_2027: Omit<ModelPricing, 'version'> = { inputPerM: 1.5, cachedInputPerM: 0.15, outputPerM: 7.5 };
 
+// Claude Haiku 5.5, for the model quality test (U.8; its adapter isn't registered in production).
+// Anthropic's first-party rate for prompts up to 100K tokens: $0.10 input, $0.50 output, cache reads
+// at 0.1x input. Prompts over 100K tokens cost $0.50 / $2.50 and cache writes 1.25x input; neither
+// is modelled (our prompts stay well under 100K, and cache writes are priced as plain input). Source:
+// Anthropic's model/pricing reference (claude-api skill, cached 3 Nov 2026), checked 7 Dec 2026;
+// confirm on https://www.anthropic.com/pricing before relying on it.
+const CLAUDE_HAIKU_5_5: Omit<ModelPricing, 'version'> = { inputPerM: 0.1, cachedInputPerM: 0.01, outputPerM: 0.5 };
+
+// No OpenAI row: the model the eval compares (AI_EVAL_OPENAI_MODEL) and its price weren't confirmed
+// when this was written, so its cost is null (the eval runner can take a price on the command line).
+
 /** A price that applies from `from` (UTC date, inclusive) until the next row for the same model. */
 interface DatedPricing extends ModelPricing {
   from: string;
@@ -40,6 +51,9 @@ const PRICE_HISTORY: Readonly<Record<string, readonly DatedPricing[]>> = {
   'gemini-3.6-flash': [
     { from: '2026-01-01', ...GEMINI_FLASH_INTRO, version: 'gemini-flash-2026-intro' },
     { from: '2027-01-01', ...GEMINI_FLASH_2027, version: 'gemini-flash-2027' },
+  ],
+  'claude-haiku-5-5': [
+    { from: '2026-01-01', ...CLAUDE_HAIKU_5_5, version: 'claude-haiku-5-5-2026' },
   ],
 };
 
