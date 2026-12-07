@@ -93,8 +93,6 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
     const responseText =
       data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
 
-    console.log("Gemini response:", responseText);
-
     // Parse JSON response
     let extractedData;
     try {

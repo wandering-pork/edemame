@@ -19,15 +19,28 @@ export interface ModelPricing {
   version: string;
 }
 
-// TODO verify against https://ai.google.dev/pricing before merge.
-// PLACEHOLDER NUMBERS — not checked against Google's live price page. Replace with the real
-// Gemini 3.8 / 3.6 Flash rates (and add a dated entry for the 1 Jan 2027 rates, when the
-// introductory price ends) before any of this is used for reporting or billing.
-const PLACEHOLDER_VERSION = '2026-12-placeholder';
+// Gemini 3.8 Flash and the 3.6 Flash fallback share prices. Google's introductory rate runs
+// through 31 Dec 2026, then doubles from 1 Jan 2027. Figures from third-party price trackers and
+// the Vertex AI pricing page's introductory-price note (checked 7 Dec 2026); confirm against
+// https://ai.google.dev/pricing when that page lists them, and add a new dated row if they change.
+// Cache storage fees (explicit caching only) are not modelled: we rely on implicit caching.
+const GEMINI_FLASH_INTRO: Omit<ModelPricing, 'version'> = { inputPerM: 0.75, cachedInputPerM: 0.075, outputPerM: 3.75 };
+const GEMINI_FLASH_2027: Omit<ModelPricing, 'version'> = { inputPerM: 1.5, cachedInputPerM: 0.15, outputPerM: 7.5 };
 
-export const MODEL_PRICING: Readonly<Record<string, ModelPricing>> = {
-  'gemini-3.8-flash': { inputPerM: 0.3, cachedInputPerM: 0.03, outputPerM: 2.5, version: PLACEHOLDER_VERSION },
-  'gemini-3.6-flash': { inputPerM: 0.3, cachedInputPerM: 0.03, outputPerM: 2.5, version: PLACEHOLDER_VERSION },
+/** A price that applies from `from` (UTC date, inclusive) until the next row for the same model. */
+interface DatedPricing extends ModelPricing {
+  from: string;
+}
+
+const PRICE_HISTORY: Readonly<Record<string, readonly DatedPricing[]>> = {
+  'gemini-3.8-flash': [
+    { from: '2026-01-01', ...GEMINI_FLASH_INTRO, version: 'gemini-flash-2026-intro' },
+    { from: '2027-01-01', ...GEMINI_FLASH_2027, version: 'gemini-flash-2027' },
+  ],
+  'gemini-3.6-flash': [
+    { from: '2026-01-01', ...GEMINI_FLASH_INTRO, version: 'gemini-flash-2026-intro' },
+    { from: '2027-01-01', ...GEMINI_FLASH_2027, version: 'gemini-flash-2027' },
+  ],
 };
 
 /**
@@ -62,10 +75,17 @@ export function usageFromGemini(usageMetadata: unknown): AiUsage {
 }
 
 /** Looks a model up in the table, tolerating a `models/` prefix. */
-export function pricingFor(model: string | null | undefined): ModelPricing | null {
+export function pricingFor(model: string | null | undefined, at: Date = new Date()): ModelPricing | null {
   if (!model) return null;
   const id = model.trim().replace(/^models\//, '');
-  return MODEL_PRICING[id] ?? null;
+  const day = at.toISOString().slice(0, 10);
+  const rows = PRICE_HISTORY[id];
+  if (!rows) return null;
+  let current: DatedPricing | null = null;
+  for (const row of rows) if (row.from <= day) current = row;
+  if (!current) return null;
+  const { from: _from, ...pricing } = current;
+  return pricing;
 }
 
 /**
@@ -74,8 +94,12 @@ export function pricingFor(model: string | null | undefined): ModelPricing | nul
  * `numeric(12,6)`). Returns `{ costUsd: null, pricingVersion: null }` for an unknown model, or when
  * neither input nor output tokens were reported.
  */
-export function estimateCostUsd(model: string | null | undefined, usage: Partial<AiUsage> | null | undefined): CostEstimate {
-  const pricing = pricingFor(model);
+export function estimateCostUsd(
+  model: string | null | undefined,
+  usage: Partial<AiUsage> | null | undefined,
+  at: Date = new Date(),
+): CostEstimate {
+  const pricing = pricingFor(model, at);
   if (!pricing || !usage) return { costUsd: null, pricingVersion: null };
 
   const input = toCount(usage.inputTokens);

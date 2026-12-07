@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { estimateCostUsd, MODEL_PRICING, pricingFor, usageFromGemini } from './aiPricing';
+import { estimateCostUsd, pricingFor, usageFromGemini } from './aiPricing';
 
-const p = MODEL_PRICING['gemini-3.8-flash'];
+const p = pricingFor('gemini-3.8-flash')!;
 
 describe('estimateCostUsd', () => {
   it('bills thinking tokens at the output rate', () => {
@@ -42,8 +42,27 @@ describe('estimateCostUsd', () => {
   });
 
   it('accepts a models/ prefix and has a row for the fallback model', () => {
-    expect(pricingFor('models/gemini-3.8-flash')).toBe(p);
+    expect(pricingFor('models/gemini-3.8-flash')).toEqual(p);
     expect(pricingFor('gemini-3.6-flash')).not.toBeNull();
+  });
+});
+
+describe('dated prices', () => {
+  const usage = { inputTokens: 1_000_000, cachedTokens: 0, outputTokens: 1_000_000, thinkingTokens: 0 };
+
+  it('uses the introductory rate through 31 Dec 2026', () => {
+    expect(estimateCostUsd('gemini-3.8-flash', usage, new Date('2026-12-31T23:59:00Z')))
+      .toEqual({ costUsd: 4.5, pricingVersion: 'gemini-flash-2026-intro' });
+  });
+
+  it('switches to the 2027 rate from 1 Jan 2027', () => {
+    expect(estimateCostUsd('gemini-3.8-flash', usage, new Date('2027-01-01T00:00:00Z')))
+      .toEqual({ costUsd: 9, pricingVersion: 'gemini-flash-2027' });
+    expect(estimateCostUsd('gemini-3.6-flash', usage, new Date('2027-03-01T00:00:00Z')).costUsd).toBe(9);
+  });
+
+  it('has no price before the first dated row', () => {
+    expect(pricingFor('gemini-3.8-flash', new Date('2025-06-01T00:00:00Z'))).toBeNull();
   });
 });
 
