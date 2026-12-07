@@ -58,6 +58,8 @@ interface EdieQuestion {
   id: string;
   kind: 'manual' | 'case';
   caseId?: string;
+  /** The page Edie is asked on (picks the manual module, as in the app). Default: case-details for a case question, none otherwise. */
+  page?: string;
   question: string;
   githubSearchResults?: unknown[];
   agentNotes?: string;
@@ -146,7 +148,8 @@ async function main() {
   const tp = await import('../../api/_lib/taskPrompts');
   const { PASSPORT_SCAN_PROMPT, passportFields } = await import('../../api/_lib/passportPrompt');
   const edie = await import('../../api/_lib/focusChatPrompt');
-  const { getUserManualContext } = await import('../../api/_lib/userManual');
+  const { getManualForPage } = await import('../../api/_lib/userManual');
+  const { validateCaseContext, formatCaseContext } = await import('../../api/_lib/edieInput');
   const { seedDefaultTemplates } = await import('../../src/lib/seedData');
   const { normalizeTemplate } = await import('../../src/lib/templateTiming');
   const { buildTemplateTaskDrafts } = await import('../../src/lib/tasksFromTemplate');
@@ -306,26 +309,40 @@ async function main() {
   }
 
   if (args.features.includes('edie')) {
-    const systemPrompt = edie.buildSystemPrompt(getUserManualContext());
-    if (!getUserManualContext()) console.warn('edie: the user manual (docs/user-manual) was not found; Edie runs without it');
+    if (!getManualForPage(undefined).shared) console.warn('edie: the user manual (docs/user-manual) was not found; Edie runs without it');
+    /** "3/14 tasks completed (21%)" -> [3, 14]. */
+    const counts = (text: string | undefined) => {
+      const m = text?.match(/(\d+)\s*\/\s*(\d+)/);
+      return m ? [Number(m[1]), Number(m[2])] as const : null;
+    };
     for (const q of take(questions)) {
       const c = q.caseId ? cases.find((x) => x.id === q.caseId) : undefined;
       if (q.caseId && !c) throw new Error(`${q.id}: unknown caseId ${q.caseId}`);
-      // Same shape as the context pages/CaseDetails.tsx sends (no case description: the app doesn't send one).
-      const caseContext = c
-        ? [
-          `Case: ${c.edieContext.title}`, `Client: ${c.edieContext.client}`, `Visa Type: Subclass ${c.visaSubclass}`,
-          `Stage: ${c.edieContext.stage}`, `Progress: ${c.edieContext.progress}`,
-          c.edieContext.nextTask ? `Next task: ${c.edieContext.nextTask}` : null,
-          c.edieContext.documents ? `Documents: ${c.edieContext.documents}` : null,
-        ].filter(Boolean).join('\n')
-        : undefined;
+      // One system prompt per page, built as api/focus-chat.ts builds it.
+      const page = q.page ?? (c ? 'case-details' : undefined);
+      const systemPrompt = edie.buildSystemPrompt(getManualForPage(page), page);
+      // The fields pages/CaseDetails.tsx sends (applicant first name only, no case description),
+      // through the same server-side validation api/focus-chat.ts applies.
+      const progress = counts(c?.edieContext.progress);
+      const documents = counts(c?.edieContext.documents);
+      const caseData = c
+        ? validateCaseContext({
+          caseTitle: c.edieContext.title,
+          visaType: `Subclass ${c.visaSubclass}`,
+          stage: c.edieContext.stage,
+          onHold: false,
+          progress: progress ? { done: progress[0], total: progress[1] } : undefined,
+          nextTaskTitle: c.edieContext.nextTask,
+          documents: documents ? { collected: documents[0], total: documents[1] } : undefined,
+          applicantFirstName: c.edieContext.client.trim().split(/\s+/)[0],
+        })
+        : null;
       items.push({
         feature: 'edie', fixtureId: q.id, agentNotes: q.agentNotes ?? '',
-        input: `${q.question}${caseContext ? `\n\n[Case context]\n${caseContext}` : ' (no case open)'}`,
+        input: `${q.question} [page: ${page ?? 'none'}]${caseData ? `\n\n[Case data]\n${formatCaseContext(caseData)}` : ' (no case open)'}`,
         run: async () => {
-          const conversation: AiMessage[] = edie.withContextBlock(
-            [user(q.question)], edie.buildContextBlock(caseContext, 0), (text): AiPart => ({ type: 'text', text }),
+          const conversation: AiMessage[] = edie.withContextInNewestTurn(
+            [user(q.question)], edie.buildContextBlock(caseData, 0), (text): AiPart => ({ type: 'text', text }),
           );
           const deadline = ai.aiDeadline();
           const start = performance.now();
@@ -339,6 +356,7 @@ async function main() {
           let fallbackUsed = false;
           let turns = 0;
           const toolsUsed: string[] = [];
+          let searched = false;
           // Edie's tool loop (api/focus-chat.ts), with GitHub search stubbed by the fixture.
           while (turns < edie.MAX_TOOL_TURNS) {
             turns++;
@@ -371,10 +389,16 @@ async function main() {
             toolsUsed.push(call.name);
             conversation.push({ role: 'assistant', parts });
             if (call.name === 'draft_github_issue') {
+              if (!searched) {
+                // Same rule as api/focus-chat.ts: no draft before a search in this request.
+                conversation.push({ role: 'tool', parts: [{ type: 'tool_result', id: call.id, name: call.name, result: { error: 'search_required', message: "No draft was made. Call search_github_issues for this turn first, then draft only if there's no matching issue." } }] });
+                continue;
+              }
               draft = { title: String(call.args?.title ?? ''), body: String(call.args?.body ?? '') };
               break;
             }
             if (call.name === 'search_github_issues') {
+              searched = true;
               conversation.push({ role: 'tool', parts: [{ type: 'tool_result', id: call.id, name: call.name, result: { results: q.githubSearchResults ?? [] } }] });
               continue;
             }

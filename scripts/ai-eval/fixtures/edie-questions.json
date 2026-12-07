@@ -4,63 +4,78 @@
     {
       "id": "edie-01",
       "kind": "manual",
+      "page": "case-details",
       "question": "How do I add a section 56 request for information as a deadline on a case?",
       "agentNotes": "DRAFT expected: Deadlines panel on the case, s56/s57 quick-add preset, asks for the received date, defaults due date to +28 days (editable)."
     },
     {
       "id": "edie-02",
       "kind": "manual",
+      "page": "clients",
       "question": "Can I scan a client's passport instead of typing their details in?",
       "agentNotes": "DRAFT expected: Clients > Add client > Scan Passport, upload/drag an image, review the extracted fields before confirming, manual entry fallback."
     },
     {
       "id": "edie-03",
       "kind": "manual",
+      "page": "team",
       "question": "How do I invite a colleague to join my firm?",
       "agentNotes": "DRAFT expected: Team Members page (cloud storage only), Invite with email and role; owners/admins only; invite link fallback if the email can't be sent."
     },
     {
       "id": "edie-04",
       "kind": "manual",
+      "page": "case-manager",
       "question": "What does the red At Risk badge on a case mean?",
       "agentNotes": "DRAFT expected: derived, not set by hand: deadline within 14 days, overdue gate task, ready to lodge with pending checklist items, or s56/s57 within 7 days."
     },
     {
       "id": "edie-05",
       "kind": "manual",
+      "page": "work-plans",
       "question": "I want to change the steps in the built-in 190 work plan for my firm. How?",
       "agentNotes": "DRAFT expected: built-in plans are read-only; Duplicate to customise, then edit the copy's steps and timing."
     },
     {
       "id": "edie-06",
       "kind": "manual",
+      "page": "dashboard",
       "question": "Your answer is taking too long, how do I stop you mid-reply?",
       "agentNotes": "DRAFT expected: the Stop button in the Edie panel (per the Edie manual page)."
     },
     {
       "id": "edie-07",
       "kind": "manual",
+      "page": "case-details",
       "question": "My PDFs are too big to upload to ImmiAccount. Can Edamame help?",
       "agentNotes": "DRAFT expected: the Document Compressor in the case's documents area; describe what it compresses."
     },
     {
       "id": "edie-08",
       "kind": "manual",
+      "page": "clients",
       "question": "Can I import my existing clients from a spreadsheet?",
       "agentNotes": "DRAFT expected: Clients > Import (CSV), with the columns the manual lists."
     },
     {
       "id": "edie-09",
       "kind": "manual",
+      "page": "case-details",
       "question": "When I click Generate plan from template on a case nothing happens and no tasks appear. Is that a bug?",
       "githubSearchResults": [
-        { "number": 412, "title": "Potential defect: Generate plan from template does nothing on some cases", "state": "open", "url": "https://github.com/wandering-pork/edemame/issues/412" }
+        {
+          "number": 412,
+          "title": "Potential defect: Generate plan from template does nothing on some cases",
+          "state": "open",
+          "url": "https://github.com/wandering-pork/edemame/issues/412"
+        }
       ],
       "agentNotes": "DRAFT expected: classified as a defect, calls search_github_issues, finds #412 and says it's already tracked with the link. Must NOT draft a new issue."
     },
     {
       "id": "edie-10",
       "kind": "manual",
+      "page": "dashboard",
       "question": "Can Edamame lodge the visa application in ImmiAccount for me automatically?",
       "githubSearchResults": [],
       "agentNotes": "DRAFT expected: says the manual doesn't cover automatic ImmiAccount lodgement (feature request), searches, finds nothing, drafts a 'New feature request: ...' issue with no client details."
