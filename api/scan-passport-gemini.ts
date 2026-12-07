@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
 import { callGemini, geminiFailure } from "./_lib/gemini";
+import { trackAiCall } from "./_lib/logAiCall";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -50,6 +51,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
 Use empty string for fields you cannot read. Return ONLY the JSON object.`;
 
+  // One `ai_call` ledger event per request (U.3), written before the response is sent: see
+  // api/_lib/logAiCall.ts for why. Token counts and ids only: never the image or what was read
+  // from it. `ok` means Gemini gave a parseable answer (a photo with no passport in it still is).
+  const aiCall = trackAiCall(auth.userId, "passport_scan");
+
   try {
     const requestBody = {
       contents: [
@@ -69,11 +75,13 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
     };
 
     const response = await callGemini(apiKey, requestBody);
+    aiCall.addCall(response);
 
     if (!response.ok) {
       // This endpoint reports failures as 200 + success:false (ocrService reads `error`), so keep
       // that shape and only swap in the plain-words "busy" message when Gemini was overloaded.
       const failure = geminiFailure(response.status);
+      await aiCall.finish(false);
       return res.status(200).json({
         success: false,
         error: failure.body.code === "ai_busy" ? failure.body.error : "Failed to process image. Please try again.",
@@ -81,6 +89,7 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
     }
 
     const data = await response.json();
+    aiCall.setUsage(data.usageMetadata);
     const responseText =
       data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
 
@@ -96,12 +105,14 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
         try {
           extractedData = JSON.parse(jsonMatch[0]);
         } catch {
+          await aiCall.finish(false);
           return res.status(200).json({
             success: false,
             error: "Could not extract passport information.",
           });
         }
       } else {
+        await aiCall.finish(false);
         return res.status(200).json({
           success: false,
           error: "Could not parse response.",
@@ -118,6 +129,7 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
       expiryDate: String(extractedData.expiryDate || "").trim(),
       gender: String(extractedData.gender || "").trim(),
     };
+    await aiCall.finish(true);
 
     const hasData =
       fields.firstName || fields.lastName || fields.passportNumber;
@@ -135,6 +147,7 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
     });
   } catch (error) {
     console.error("Passport scan error:", error);
+    await aiCall.finish(false);
     return res.status(200).json({
       success: false,
       error: "An error occurred while processing the image.",

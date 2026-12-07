@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
 import { callGemini, geminiFailure } from "./_lib/gemini";
+import { trackAiCall, type AiCallTracker } from "./_lib/logAiCall";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -43,17 +44,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: "API key not configured" });
   }
 
+  // One `ai_call` ledger event per request (U.3), written before the response is sent: see
+  // api/_lib/logAiCall.ts for why. Neither mode's request carries a caseId, so none is logged.
   if (mode === "additions") {
-    return handleAdditions(res, apiKey, { caseDescription, startDate, visaSubclass, workflowTitle, scheduledSteps, excludeItems });
+    return handleAdditions(res, apiKey, trackAiCall(auth.userId, "task_additions"), { caseDescription, startDate, visaSubclass, workflowTitle, scheduledSteps, excludeItems });
   }
-  return handleLegacyPlan(res, apiKey, { caseDescription, workflowDescription, startDate, visaSubclass, workflowTitle, steps, excludeItems });
+  return handleLegacyPlan(res, apiKey, trackAiCall(auth.userId, "task_plan"), { caseDescription, workflowDescription, startDate, visaSubclass, workflowTitle, steps, excludeItems });
 }
 
 // ---------------------------------------------------------------------------
 // Legacy mode — a whole plan, one task per generated item (unchanged).
 // ---------------------------------------------------------------------------
 
-async function handleLegacyPlan(res: VercelResponse, apiKey: string, params: {
+async function handleLegacyPlan(res: VercelResponse, apiKey: string, aiCall: AiCallTracker, params: {
   caseDescription: string; workflowDescription?: string; startDate: string; visaSubclass?: string;
   workflowTitle?: string; steps?: Array<{ title: string; description: string }>; excludeItems?: string[];
 }) {
@@ -131,13 +134,16 @@ Tailor the tasks to the client's specific background and circumstances noted abo
         },
       },
     });
+    aiCall.addCall(response);
 
     if (!response.ok) {
       const failure = geminiFailure(response.status);
+      await aiCall.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
     const data = await response.json();
+    aiCall.setUsage(data.usageMetadata);
     const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
 
     let generatedData;
@@ -148,9 +154,11 @@ Tailor the tasks to the client's specific background and circumstances noted abo
       generatedData = jsonMatch ? JSON.parse(jsonMatch[0]) : [];
     }
 
+    await aiCall.finish(true);
     return res.status(200).json(generatedData);
   } catch (error) {
     console.error("Gemini API Error:", error);
+    await aiCall.finish(false);
     return res.status(500).json({ error: "Failed to generate tasks" });
   }
 }
@@ -160,7 +168,7 @@ Tailor the tasks to the client's specific background and circumstances noted abo
 // template's own deterministically-scheduled steps don't already cover.
 // ---------------------------------------------------------------------------
 
-async function handleAdditions(res: VercelResponse, apiKey: string, params: {
+async function handleAdditions(res: VercelResponse, apiKey: string, aiCall: AiCallTracker, params: {
   caseDescription: string; startDate: string; visaSubclass?: string; workflowTitle?: string;
   scheduledSteps?: Array<{ title: string; date: string; stepKey?: string }>; excludeItems?: string[];
 }) {
@@ -230,13 +238,16 @@ For each suggestion, give:
         },
       },
     });
+    aiCall.addCall(response);
 
     if (!response.ok) {
       const failure = geminiFailure(response.status);
+      await aiCall.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
     const data = await response.json();
+    aiCall.setUsage(data.usageMetadata);
     const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{"additions":[]}';
 
     let parsed: { additions?: unknown[] };
@@ -247,9 +258,11 @@ For each suggestion, give:
       parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : { additions: [] };
     }
 
+    await aiCall.finish(true);
     return res.status(200).json({ additions: Array.isArray(parsed.additions) ? parsed.additions : [] });
   } catch (error) {
     console.error("Gemini API Error:", error);
+    await aiCall.finish(false);
     return res.status(500).json({ error: "Failed to generate task suggestions" });
   }
 }

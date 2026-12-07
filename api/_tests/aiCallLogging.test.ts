@@ -1,0 +1,317 @@
+// Endpoint tests for U.3 (docs/plans/usage-tracking-and-ai-costs.md): each AI endpoint writes
+// exactly one `ai_call` ledger event per request, before its response ends, and a ledger failure
+// never changes the HTTP response. Lives in an underscore folder so Vercel doesn't deploy it as a
+// function. Gemini is mocked at `fetch`; the ledger and auth modules are mocked directly.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const USER = '11111111-1111-1111-1111-111111111111';
+const FIRM = '22222222-2222-2222-2222-222222222222';
+
+vi.mock('../_lib/auth', () => ({
+  verifySupabaseUser: vi.fn(async () => ({ userId: USER, accessToken: 't', email: null, fullName: null })),
+}));
+vi.mock('../_lib/ledger', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../_lib/ledger')>()),
+  recordEvent: vi.fn(),
+  accountContext: vi.fn(),
+}));
+vi.mock('../_lib/userManual', () => ({ getUserManualContext: () => 'MANUAL' }));
+vi.mock('../_lib/github', () => ({ searchGithubIssues: vi.fn(async () => []) }));
+
+import { accountContext, recordEvent, type LedgerEventInput } from '../_lib/ledger';
+import { GEMINI_MODEL } from '../_lib/gemini';
+import checkEligibility from '../check-eligibility';
+import generateTasks from '../generate-tasks';
+import scanPassport from '../scan-passport-gemini';
+import focusChat from '../focus-chat';
+
+const recordMock = vi.mocked(recordEvent);
+const contextMock = vi.mocked(accountContext);
+
+// --- Fakes ----------------------------------------------------------------------------------
+
+type FakeRes = {
+  statusCode: number;
+  body: unknown;
+  chunks: string[];
+  writableEnded: boolean;
+  closeHandler?: () => void;
+  status(code: number): FakeRes;
+  json(data: unknown): FakeRes;
+  setHeader(k: string, v: string): void;
+  flushHeaders(): void;
+  write(chunk: string): boolean;
+  end(): void;
+  on(event: string, fn: () => void): FakeRes;
+  onWrite?: (chunk: string) => void;
+};
+
+function fakeRes(): FakeRes {
+  const res: FakeRes = {
+    statusCode: 0,
+    body: undefined,
+    chunks: [],
+    writableEnded: false,
+    status(code) { res.statusCode = code; return res; },
+    json(data) { res.body = data; res.writableEnded = true; return res; },
+    setHeader() {},
+    flushHeaders() {},
+    write(chunk) { res.chunks.push(chunk); res.onWrite?.(chunk); return true; },
+    end() { res.writableEnded = true; },
+    on(event, fn) { if (event === 'close') res.closeHandler = fn; return res; },
+  };
+  return res;
+}
+
+const req = (body: unknown) => ({ method: 'POST', headers: { authorization: 'Bearer t' }, body }) as any;
+
+const USAGE = { promptTokenCount: 1200, cachedContentTokenCount: 0, candidatesTokenCount: 340, thoughtsTokenCount: 60 };
+
+function geminiJson(text: string, usageMetadata: unknown = USAGE): Response {
+  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }], usageMetadata }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+// 400 isn't retried and doesn't trigger the fallback model, so failure tests run instantly.
+const geminiBadRequest = () => new Response(JSON.stringify({ error: { message: 'bad request' } }), { status: 400 });
+
+function sse(chunks: unknown[]): Response {
+  const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('');
+  return new Response(text, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+let endedWhenRecorded: boolean[];
+let currentRes: FakeRes;
+
+beforeEach(() => {
+  process.env.GEMINI_API_KEY = 'test-key';
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  endedWhenRecorded = [];
+  currentRes = fakeRes();
+  recordMock.mockReset();
+  recordMock.mockImplementation(async () => {
+    endedWhenRecorded.push(currentRes.writableEnded);
+    return true;
+  });
+  contextMock.mockReset();
+  contextMock.mockResolvedValue({ storageMode: 'cloud', firmId: FIRM });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const onlyEvent = (): LedgerEventInput => {
+  expect(recordMock).toHaveBeenCalledTimes(1);
+  return recordMock.mock.calls[0][0];
+};
+
+const expectedTokens = { inputTokens: 1200, cachedTokens: 0, outputTokens: 340, thinkingTokens: 60 };
+
+// --- check-eligibility ----------------------------------------------------------------------
+
+const eligibilityBody = {
+  clientInfo: { age: 30, nationality: 'India', inAustralia: false, currentVisaStatus: '' },
+  goals: { primaryPurpose: 'work', intendedDuration: 'permanent' },
+  details: { occupation: 'Engineer' },
+  supportingFactors: { englishProficiency: 'fluent', healthConcerns: false, criminalHistory: false },
+};
+const eligibilityAnswer = JSON.stringify({
+  visaOptions: [{ visaSubclass: '189', visaName: 'Skilled Independent', verdict: 'possibly_qualifies', reasons: [], gaps: [] }],
+  summary: 's', primaryRecommendation: '189', suggestedTemplateKeyword: '189',
+});
+
+describe('api/check-eligibility', () => {
+  it('records one eligibility ai_call with model and tokens, before responding', async () => {
+    fetchMock.mockResolvedValueOnce(geminiJson(eligibilityAnswer));
+    await checkEligibility(req(eligibilityBody), currentRes as any);
+
+    expect(currentRes.statusCode).toBe(200);
+    expect((currentRes.body as any).usage.promptTokens).toBe(1200);
+    const evt = onlyEvent();
+    expect(evt).toMatchObject({
+      type: 'ai_call', feature: 'eligibility', userId: USER, storageMode: 'cloud', firmId: FIRM,
+      model: GEMINI_MODEL, ok: true, ...expectedTokens,
+    });
+    expect(evt.metadata).toEqual({ attempts: 1, fallbackUsed: false });
+    expect(endedWhenRecorded).toEqual([false]);
+  });
+
+  it('records ok:false when Gemini fails', async () => {
+    fetchMock.mockResolvedValueOnce(geminiBadRequest());
+    await checkEligibility(req(eligibilityBody), currentRes as any);
+    expect(currentRes.statusCode).toBe(502);
+    expect(onlyEvent()).toMatchObject({ feature: 'eligibility', ok: false, inputTokens: null, model: GEMINI_MODEL });
+  });
+
+  it('a ledger failure does not change the response', async () => {
+    fetchMock.mockResolvedValueOnce(geminiJson(eligibilityAnswer));
+    const ok = fakeRes();
+    currentRes = ok;
+    await checkEligibility(req(eligibilityBody), ok as any);
+
+    fetchMock.mockResolvedValueOnce(geminiJson(eligibilityAnswer));
+    recordMock.mockRejectedValue(new Error('ledger down'));
+    contextMock.mockRejectedValue(new Error('profile lookup down'));
+    const failing = fakeRes();
+    currentRes = failing;
+    await checkEligibility(req(eligibilityBody), failing as any);
+
+    expect(failing.statusCode).toBe(ok.statusCode);
+    expect(failing.body).toEqual(ok.body);
+  });
+});
+
+// --- generate-tasks -------------------------------------------------------------------------
+
+describe('api/generate-tasks', () => {
+  const plan = JSON.stringify([{ title: 'T', description: 'D', daysOffset: 1 }]);
+
+  it('legacy request records task_plan', async () => {
+    fetchMock.mockResolvedValueOnce(geminiJson(plan));
+    await generateTasks(req({ caseDescription: 'x', startDate: '2026-12-01' }), currentRes as any);
+    expect(currentRes.statusCode).toBe(200);
+    expect(onlyEvent()).toMatchObject({ feature: 'task_plan', model: GEMINI_MODEL, ok: true, ...expectedTokens });
+    expect(endedWhenRecorded).toEqual([false]);
+  });
+
+  it("mode: 'additions' records task_additions", async () => {
+    fetchMock.mockResolvedValueOnce(geminiJson(JSON.stringify({ additions: [] })));
+    await generateTasks(req({ mode: 'additions', caseDescription: 'x', startDate: '2026-12-01' }), currentRes as any);
+    expect(currentRes.statusCode).toBe(200);
+    expect(onlyEvent()).toMatchObject({ feature: 'task_additions', ok: true, ...expectedTokens });
+  });
+
+  it('a failed call records ok:false', async () => {
+    fetchMock.mockResolvedValueOnce(geminiBadRequest());
+    await generateTasks(req({ caseDescription: 'x', startDate: '2026-12-01' }), currentRes as any);
+    expect(currentRes.statusCode).toBe(502);
+    expect(onlyEvent()).toMatchObject({ feature: 'task_plan', ok: false });
+  });
+
+  it('a ledger failure does not change the response', async () => {
+    recordMock.mockRejectedValue(new Error('ledger down'));
+    fetchMock.mockResolvedValueOnce(geminiJson(plan));
+    await generateTasks(req({ caseDescription: 'x', startDate: '2026-12-01' }), currentRes as any);
+    expect(currentRes.statusCode).toBe(200);
+    expect(currentRes.body).toEqual([{ title: 'T', description: 'D', daysOffset: 1 }]);
+  });
+});
+
+// --- scan-passport-gemini -------------------------------------------------------------------
+
+describe('api/scan-passport-gemini', () => {
+  const extracted = JSON.stringify({
+    firstName: 'Jane', lastName: 'Doe', dateOfBirth: '1990-01-01', nationality: 'NZ',
+    passportNumber: 'LA123456', expiryDate: '2030-01-01', gender: 'Female',
+  });
+
+  it('records passport_scan with tokens only, no image or extracted fields', async () => {
+    fetchMock.mockResolvedValueOnce(geminiJson(extracted));
+    await scanPassport(req({ imageBase64: 'aGVsbG8=', mimeType: 'image/png' }), currentRes as any);
+    expect((currentRes.body as any).success).toBe(true);
+    const evt = onlyEvent();
+    expect(evt).toMatchObject({ feature: 'passport_scan', model: GEMINI_MODEL, ok: true, ...expectedTokens });
+    expect(evt.metadata).toEqual({ attempts: 1, fallbackUsed: false });
+    const serialized = JSON.stringify(evt);
+    expect(serialized).not.toContain('Jane');
+    expect(serialized).not.toContain('LA123456');
+    expect(serialized).not.toContain('aGVsbG8=');
+    expect(endedWhenRecorded).toEqual([false]);
+  });
+
+  it('a failed call records ok:false and keeps the 200 + success:false shape', async () => {
+    fetchMock.mockResolvedValueOnce(geminiBadRequest());
+    await scanPassport(req({ imageBase64: 'aGVsbG8=', mimeType: 'image/png' }), currentRes as any);
+    expect(currentRes.statusCode).toBe(200);
+    expect((currentRes.body as any).success).toBe(false);
+    expect(onlyEvent()).toMatchObject({ feature: 'passport_scan', ok: false });
+  });
+
+  it('a ledger failure does not change the response', async () => {
+    recordMock.mockRejectedValue(new Error('ledger down'));
+    fetchMock.mockResolvedValueOnce(geminiJson(extracted));
+    await scanPassport(req({ imageBase64: 'aGVsbG8=', mimeType: 'image/png' }), currentRes as any);
+    expect(currentRes.body).toMatchObject({ success: true, fields: { firstName: 'Jane' } });
+  });
+});
+
+// --- focus-chat (Edie) ----------------------------------------------------------------------
+
+const chatBody = { messages: [{ role: 'user', content: 'How do I add a deadline?' }], caseContext: 'ctx' };
+const events = (res: FakeRes) => res.chunks.join('').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+describe('api/focus-chat', () => {
+  it('sums usage across tool-loop turns into one edie event, written before the stream ends', async () => {
+    fetchMock
+      .mockResolvedValueOnce(sse([
+        { candidates: [{ content: { parts: [{ functionCall: { name: 'search_github_issues', args: { query: 'q' } } }] } }],
+          usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 900, candidatesTokenCount: 10 } },
+      ]))
+      .mockResolvedValueOnce(sse([
+        { candidates: [{ content: { parts: [{ text: 'Open the case ' }] } }], usageMetadata: { promptTokenCount: 1100, candidatesTokenCount: 5 } },
+        { candidates: [{ content: { parts: [{ text: 'and click Add deadline.' }] } }],
+          usageMetadata: { promptTokenCount: 1100, cachedContentTokenCount: 1000, candidatesTokenCount: 20, thoughtsTokenCount: 7 } },
+      ]));
+
+    await focusChat(req(chatBody), currentRes as any);
+
+    expect(events(currentRes).map((e) => e.type)).toEqual(['text', 'text', 'done']);
+    const evt = onlyEvent();
+    expect(evt).toMatchObject({
+      feature: 'edie', model: GEMINI_MODEL, ok: true,
+      inputTokens: 2100, cachedTokens: 1900, outputTokens: 30, thinkingTokens: 7,
+    });
+    expect(evt.metadata).toEqual({ attempts: 2, fallbackUsed: false, turns: 2 });
+    expect(endedWhenRecorded).toEqual([false]);
+    expect(currentRes.writableEnded).toBe(true);
+  });
+
+  it('logs on Stop with the usage reported so far', async () => {
+    // The person clicks Stop as soon as the first words arrive; the stream itself never ends.
+    currentRes.onWrite = () => currentRes.closeHandler?.();
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Open the' }] } }],
+          usageMetadata: { promptTokenCount: 800, candidatesTokenCount: 3 },
+        })}\n\n`));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200 }));
+
+    await focusChat(req(chatBody), currentRes as any);
+
+    const evt = onlyEvent();
+    expect(evt).toMatchObject({ feature: 'edie', ok: false, inputTokens: 800, outputTokens: 3 });
+    expect(evt.metadata).toEqual({ attempts: 1, fallbackUsed: false, turns: 1, aborted: true });
+  });
+
+  it('a failed first turn records ok:false and still answers with the error status', async () => {
+    fetchMock.mockResolvedValue(geminiBadRequest());
+    await focusChat(req(chatBody), currentRes as any);
+    expect(currentRes.statusCode).toBe(502);
+    expect(onlyEvent()).toMatchObject({ feature: 'edie', ok: false, inputTokens: null });
+    expect(endedWhenRecorded).toEqual([false]);
+  });
+
+  it('a ledger failure does not change the streamed reply', async () => {
+    recordMock.mockRejectedValue(new Error('ledger down'));
+    fetchMock.mockResolvedValueOnce(sse([
+      { candidates: [{ content: { parts: [{ text: 'Hello' }] } }], usageMetadata: USAGE },
+    ]));
+    await focusChat(req(chatBody), currentRes as any);
+    expect(events(currentRes)).toEqual([{ type: 'text', delta: 'Hello' }, { type: 'done' }]);
+    expect(currentRes.writableEnded).toBe(true);
+  });
+});

@@ -34,7 +34,7 @@ export type StorageMode = 'local' | 'cloud';
 
 /** Metadata keys kept per event type. Anything else is dropped before insert. */
 export const ALLOWED_METADATA: Readonly<Record<LedgerEventType, readonly string[]>> = {
-  ai_call: ['caseId', 'attempts', 'fallbackUsed', 'turns'],
+  ai_call: ['caseId', 'attempts', 'fallbackUsed', 'turns', 'aborted'],
   app_opened: ['counts'],
   case_opened: ['caseId', 'visaSubclass', 'templateId'],
   case_closed: ['caseId', 'outcome'],

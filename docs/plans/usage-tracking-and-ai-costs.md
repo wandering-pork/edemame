@@ -121,7 +121,7 @@ decided by Legal 6; until then rows are kept.
 - `recordEvent(evt)`: validates `type`, strips metadata to the allow-list for that type, inserts
   with `Prefer: resolution=ignore-duplicates`. Never throws.
 - `ALLOWED_METADATA` per type, e.g. `case_opened: ['caseId','visaSubclass','templateId']`,
-  `ai_call: ['caseId','attempts','fallbackUsed','turns']`.
+  `ai_call: ['caseId','attempts','fallbackUsed','turns','aborted']`.
 
 **`api/_lib/aiPricing.ts`:** replace the zeroed placeholder with a table keyed by model id, each
 entry `{ inputPerM, cachedInputPerM, outputPerM, version }`, and `estimateCostUsd(model, usage)`

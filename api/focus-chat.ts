@@ -4,6 +4,7 @@ import { searchGithubIssues } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
 import { AI_BUSY_MESSAGE, GeminiStreamTimeout, geminiDeadline, geminiFailure, readGeminiStream, streamGemini } from "./_lib/gemini";
 import { MAX_ISSUES_PER_SESSION, buildContextBlock, buildSystemPrompt, extractUsage, withContextBlock } from "./_lib/focusChatPrompt";
+import { trackAiCall, type AiCallTracker } from "./_lib/logAiCall";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -79,8 +80,13 @@ class GeminiCallError extends Error {
   }
 }
 
-/** Starts one streamed Gemini turn. Throws GeminiCallError if no model would answer. */
-async function startGeminiTurn(apiKey: string, systemPrompt: string, contents: any[], deadline: number, signal: AbortSignal) {
+/**
+ * Starts one streamed Gemini turn and records it on the ledger tracker (success or not). Throws
+ * GeminiCallError if no model would answer.
+ */
+async function startGeminiTurn(
+  apiKey: string, systemPrompt: string, contents: any[], deadline: number, signal: AbortSignal, aiCall: AiCallTracker,
+) {
   const response = await streamGemini(apiKey, {
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents,
@@ -91,6 +97,7 @@ async function startGeminiTurn(apiKey: string, systemPrompt: string, contents: a
       maxOutputTokens: 8192,
     },
   }, { deadline, signal });
+  aiCall.addCall(response);
 
   if (!response.ok) {
     throw new GeminiCallError(response.status);
@@ -145,6 +152,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const deadline = geminiDeadline();
   const requestStart = performance.now();
 
+  // One `ai_call` ledger event for the whole request (U.3): every tool-loop turn's usage summed,
+  // `metadata.turns` = Gemini calls made. Written after the stream is done but before the response
+  // ends (Vercel may freeze the function once it has), and on Stop/abort/failure too, with whatever
+  // usage had been reported. The request carries no caseId (only free-text case context), so none
+  // is logged.
+  const aiCall = trackAiCall(auth.userId, "edie", { includeTurns: true });
+
   // When the person clicks Stop (or closes the chat) the browser drops the connection. Stop asking
   // Gemini then, rather than paying for a reply nobody will read.
   const clientGone = new AbortController();
@@ -188,7 +202,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       turn++;
       const turnStart = performance.now();
       if (clientGone.signal.aborted) break;
-      const response = await startGeminiTurn(apiKey, systemPrompt, contents, deadline, clientGone.signal);
+      const response = await startGeminiTurn(apiKey, systemPrompt, contents, deadline, clientGone.signal, aiCall);
 
       // Everything the model produced this turn, kept verbatim for the follow-up turn: on Gemini 3
       // a function-call part carries a `thoughtSignature` that must be passed back unchanged.
@@ -201,7 +215,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       for await (const chunk of readGeminiStream(response, { deadline, signal: clientGone.signal })) {
         if (firstChunkMs === null) firstChunkMs = msSince(turnStart);
         // Gemini repeats usageMetadata on stream chunks; the last one has the turn's final counts.
-        if (chunk.usageMetadata) usageMetadata = chunk.usageMetadata;
+        if (chunk.usageMetadata) {
+          usageMetadata = chunk.usageMetadata;
+          aiCall.setUsage(chunk.usageMetadata);
+        }
         const parts: any[] = chunk.candidates?.[0]?.content?.parts || [];
         for (const part of parts) {
           if (part.thought) continue; // thought summaries aren't part of the reply
@@ -267,8 +284,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (clientGone.signal.aborted) {
       console.log(`[focus-chat] stopped by the user after ${msSince(requestStart)}ms (turn ${turn})`);
+      await aiCall.finish(false, { aborted: true });
       return;
     }
+    // Started now so the write overlaps the last events; awaited before res.end().
+    const logged = aiCall.finish(true);
     if (draft) {
       send({ type: "issue-draft", draft });
     } else if (!sentText) {
@@ -276,12 +296,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     send({ type: "done" });
     console.log(`[focus-chat] request total ${msSince(requestStart)}ms over ${turn} turn(s)`);
+    await logged;
     res.end();
   } catch (error) {
     if (clientGone.signal.aborted) {
       console.log(`[focus-chat] stopped by the user after ${msSince(requestStart)}ms (turn ${turn})`);
+      await aiCall.finish(false, { aborted: true });
       return;
     }
+    // If the success path already started its write (a send failing after that), this returns it.
+    const logged = aiCall.finish(false);
     console.error(`Focus chat error (turn ${turn}, after ${msSince(requestStart)}ms):`, error);
     const busy = error instanceof GeminiStreamTimeout || error instanceof GeminiCallError;
     if (streaming) {
@@ -289,9 +313,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? geminiFailure(error.status).body.error
         : busy ? AI_BUSY_MESSAGE : "Failed to generate response";
       send({ type: "error", error: message });
+      await logged;
       res.end();
       return;
     }
+    await logged;
     if (error instanceof GeminiCallError) {
       const failure = geminiFailure(error.status);
       return res.status(failure.status).json(failure.body);

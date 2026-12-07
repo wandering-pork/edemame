@@ -3,6 +3,7 @@ import { estimateCostUsd, usageFromGemini } from "./_lib/aiPricing";
 import { verifySupabaseUser } from "./_lib/auth";
 import { validateEligibilityInput } from "./_lib/eligibilityInput";
 import { callGemini, geminiCallInfo, geminiFailure } from "./_lib/gemini";
+import { trackAiCall } from "./_lib/logAiCall";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -78,6 +79,10 @@ ${JSON.stringify(input.value)}
 Assess each of these subclasses: ${ASSESSED_SUBCLASSES.join(", ")}.
 For each one give a verdict, the reasons for it, and any gaps (missing requirements or information).`;
 
+  // One `ai_call` ledger event per request (U.3), written before the response is sent: see
+  // api/_lib/logAiCall.ts for why. The request carries no caseId, so none is logged.
+  const aiCall = trackAiCall(auth.userId, "eligibility");
+
   try {
     const response = await callGemini(apiKey, {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -86,17 +91,20 @@ For each one give a verdict, the reasons for it, and any gaps (missing requireme
         responseSchema: RESPONSE_SCHEMA,
       },
     });
+    aiCall.addCall(response);
 
     // A real error status (not a 200 with an empty report) so the Visa Advisor shows its
     // "try again" toast instead of rendering and saving an empty assessment.
     if (!response.ok) {
       const failure = geminiFailure(response.status);
+      await aiCall.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
     const data = await response.json();
     const responseText: string = data.candidates?.[0]?.content?.parts?.find((p: any) => typeof p.text === "string")?.text ?? "";
     const usageMetadata = data.usageMetadata;
+    aiCall.setUsage(usageMetadata);
     const promptTokens = usageMetadata?.promptTokenCount ?? 0;
     const candidatesTokens = usageMetadata?.candidatesTokenCount ?? 0;
     // Priced against the model that actually answered (primary or fallback). The client's usage
@@ -120,12 +128,15 @@ For each one give a verdict, the reasons for it, and any gaps (missing requireme
     // Malformed or empty: the same "try again" error as a failed call, never an empty report.
     if (!result || !Array.isArray(result.visaOptions) || result.visaOptions.length === 0) {
       console.error("check-eligibility: unusable Gemini response:", responseText.slice(0, 500));
+      await aiCall.finish(false);
       return res.status(502).json({ error: "The AI returned an unusable answer. Please try again.", code: "ai_error" });
     }
 
+    await aiCall.finish(true);
     return res.status(200).json({ result, usage });
   } catch (error) {
     console.error("Error:", error);
+    await aiCall.finish(false);
     return res.status(500).json({ error: "Failed to check eligibility" });
   }
 }
