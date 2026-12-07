@@ -765,7 +765,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
           </div>
           <div className="px-6 pb-5 flex items-start gap-1.5 text-xs text-ink-faint dark:text-plate-ink-faint">
             <AlertTriangle size={13} className="flex-shrink-0 mt-0.5" />
-            <span>Estimated AI cost is a placeholder ($0.00) until real Gemini pricing is configured — token counts above are accurate.</span>
+            <span>Estimated AI cost uses Google's published Gemini prices and covers eligibility checks only — token counts above are accurate.</span>
           </div>
           {/* AI usage (Edie guardrails E2): turns and tokens per AI feature, last 30 days. */}
           <div className="px-6 py-5 border-t border-ink/10 dark:border-plate-ink/15">
