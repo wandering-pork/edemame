@@ -16,7 +16,7 @@ access limits cover every AI endpoint, not only Edie.
 |---|------|--------------|-----------|--------|
 | E1 | Limit context: history caps, structured case data, per-page manual (fixes a live bug) | M · 2 days | No | Not started |
 | E2 | Limit access: rate limits, firm token budget, usage metering, kill switch (all AI endpoints) | M · 2 days | **Yes** | Built (`feat/ai-limits`) |
-| E3 | Limit scope: topic check, refusal cooldown, no emails or ghostwriting | M · 1–2 days | No (uses E2's table) | Not started |
+| E3 | Limit scope: topic check, refusal cooldown, no emails or ghostwriting | M · 1–2 days | **Yes** (`ai_begin_turn` cooldown, `ai_usage_summary` columns) | Built (`feat/edie-scope`) |
 | E4 | Eval harness: scripted conversations for scope, tools, injection and answer quality | S · 1 day | No | Not started |
 | E5 | Rules for future tools that read or change case data (design only) | S · ½ day | No | Not started |
 
@@ -36,7 +36,7 @@ All agreed 2026-11-22 unless marked open.
 | 3 | Scope | **Advise, don't write.** No academic work, test answers, client emails or email templates. Edie can say *what* to include and review a draft against the criteria. |
 | 4 | When the topic check itself fails | **Retry on the fallback model with a 2-second timeout. If that fails too, a keyword list refuses obvious misuse, and anything else gets a limited answer** (no tools, short). Every failure is logged. |
 | 5 | Number of agents | **One conversational agent (Edie).** The Visa Advisor, task plans and passport scan stay single-purpose AI functions. See "How many agents". |
-| 6 | Keep the **Draft cover letter** and **Draft consultation checklist** skills on Case Details? | **Open.** Needed before E3 ships; E1 and E2 don't depend on it. |
+| 6 | Keep the **Draft cover letter** and **Draft consultation checklist** skills on Case Details? | **Kept for now, pending the owner's decision.** E3 keeps both unchanged: they're the registered agent's own professional work product (a cover letter to Home Affairs for the case's visa application, a consultation checklist), not ghostwriting for clients or students. The topic check recognises them by an allow-listed skill id plus their exact text, and the system prompt allows them. Removing them later is a two-line change (the skill list in `pages/CaseDetails.tsx` and the exception in the prompts). |
 
 ---
 
@@ -292,6 +292,49 @@ Settings → Usage shows AI usage; setting `EDIE_ENABLED=false` disables Edie wi
 ---
 
 ## E3 · Limit scope (no homework, no ghostwriting, no general use)
+
+**Status: built** on `feat/edie-scope` (stacked on `feat/ai-limits`). What was decided while
+building it:
+- **Skills (Decision 6, kept for now).** The skill buttons send their fixed text plus a `skill` id
+  (`lib/ediePage.ts`'s `EDIE_SKILL_PROMPTS`, mirrored in `api/_lib/edieScope.ts`; a test checks they
+  match). The server skips the check only if the id is on its allow-list, the newest message is
+  exactly that skill's text and the page is `case-details`, so the flag can't wave free text
+  through. "Summarise case" is on the list too (in scope anyway; it saves a call). Typed requests
+  for a Home Affairs cover letter or a consultation checklist are in scope for the classifier too,
+  so the button and typing agree.
+- **Suggestions.** Case Details' rule-based *Chase client* and *Request N missing documents*
+  suggestions used to ask Edie to draft client emails; they now ask what the message should cover.
+- **Short-message skip, precisely:** at most 20 characters (trimmed) and every word, lower-cased
+  with punctuation and emoji dropped, from a fixed greeting/thanks/acknowledgement list ("hi",
+  "thanks!", "ok great", "thank you edie"). "solve 2x=4" is short but still checked.
+- **Classifier:** feature id `edie_scope` (model `AI_MODEL_EDIE_SCOPE`, default the usual Gemini
+  primary/fallback), JSON `{ inScope, category }` with a fixed category list, `maxOutputTokens` 512
+  (Gemini's low thinking counts against it). When `inScope` and the category disagree, the stricter
+  reading wins. The prompt says to answer in scope when a practice-related message could
+  reasonably be, since the main prompt (Layer 2) backs it up.
+- **Its tokens are folded into the Edie request**, not a separate event: the check's calls go on
+  the request's own tracker, so there's still one `edie` ledger event (tokens and cost summed,
+  `metadata.turns` counts the check as one of the calls) and exactly one `ai_turns` row per message,
+  and the firm budget sees the check's tokens. Simpler than a second event, and the cost of Edie
+  stays one number. The check runs after `beginAiTurn()`, so a cooldown or limit refusal costs no
+  model call.
+- **Failure path (Decision 4):** the transport won't start an attempt with under 5 s left, so the
+  2-second timeouts are an abort signal (non-streamed Gemini calls now honour it) plus a race,
+  not a deadline. First attempt: primary model only, 4 s; retry: fallback model only, 2 s
+  (`AiRequest.modelRoute`). Then the keyword list; then a limited answer (no tools, 600 output
+  tokens). Keyword refusals and limited answers both record `scope_check_failed`, so they never
+  count toward the cooldown.
+- **Cooldown (Layer 3)** is a new migration, `20261207000400_edie_scope_cooldown.sql`, because E2's
+  `20261207000300` is a separate PR that may be applied first. It recreates `ai_begin_turn` verbatim
+  with the check at the marked hook. Numbers live in `ai_limits` (`edie.scope_refusals_per_hour` 5,
+  `edie.scope_cooldown_minutes` 15; delete a row to switch it off). The cooldown runs until 15
+  minutes after the **latest** refusal, so once it ends, one more refusal within the hour starts
+  another. The reason stays `cooldown` (E2's type). Refused messages keep counting as Edie turns
+  (they did use a model call); a cooldown refusal is a `refused_limit` row, like the other limits.
+  Known gap: `outcome` is written when a turn finishes, so a burst of concurrent refusals can
+  overshoot the 5 by those still in flight.
+- **Visibility:** `ai_usage_summary()` gains `scope_refusals` and `scope_check_failures`; Settings
+  shows them in a line under the AI usage table.
 
 **Policy** (Decision 3)
 - **In scope:** Australian/NZ immigration and visas, study-abroad pathways, the open case

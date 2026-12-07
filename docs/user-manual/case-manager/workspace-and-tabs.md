@@ -71,12 +71,15 @@ The panel has three parts:
 - **Suggested for "*current task*"**: up to three next steps worked out from the case's tasks and
   checklist (not an AI call). For example: *Chase client* (when the current task is waiting on the
   client), *Request N missing documents*, *Verify N documents*, *Create a task plan* or *Generate
-  checklist*. Steps that need writing, like an email to the client, ask Edie straight away and the
-  draft appears in the chat. Nothing is sent to the client: Edie only writes the draft for you to
-  copy. Once a chat has started, this section
+  checklist*. *Chase client* and *Request N missing documents* ask Edie straight away what your
+  message to the client should cover, and the answer appears in the chat. Edie advises on client
+  emails but doesn't write them (see
+  [What Edie will and won't help with](../edie/getting-started.md#what-edie-will-and-wont-help-with)).
+  Nothing is sent to the client. Once a chat has started, this section
   folds into one row so the chat has room; click it to open it again.
-- **Skills**: *Summarise case*, *Draft cover letter* and *Draft consultation checklist* ask Edie
-  straight away and the answer appears in the chat. *Re-check eligibility* opens the Visa Advisor for this client.
+- **Skills**: *Summarise case*, *Draft cover letter* (a cover letter to the Department of Home
+  Affairs for this case's visa application) and *Draft consultation checklist* ask Edie straight
+  away and the answer appears in the chat. *Re-check eligibility* opens the Visa Advisor for this client.
 - **Chat**: ask Edie anything about the case. Edie already knows a summary of the case (title,
   applicant's first name, visa, stage, task and checklist progress, next task), and can answer "how do I…" questions about Edamame. **New chat** starts a fresh
   conversation; earlier chats on the case are listed above the messages.
