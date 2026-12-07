@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { getUserManualContext } from "./_lib/userManual";
+import { getManualForPage, isEdiePage } from "./_lib/userManual";
+import { prepareHistory, validateCaseContext } from "./_lib/edieInput";
 import { searchGithubIssues } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
 import {
@@ -7,7 +8,7 @@ import {
   type AiCallTracker, type AiMessage, type AiPart, type AiToolCall,
 } from "./_lib/ai";
 import {
-  EDIE_TOOLS as tools, MAX_ISSUES_PER_SESSION, MAX_TOOL_TURNS, buildContextBlock, buildSystemPrompt, withContextBlock,
+  EDIE_TOOLS as tools, MAX_ISSUES_PER_SESSION, MAX_TOOL_TURNS, buildContextBlock, buildSystemPrompt, withContextInNewestTurn,
 } from "./_lib/focusChatPrompt";
 
 interface VercelRequest extends IncomingMessage {
@@ -78,10 +79,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: "You must be signed in to use this chat" });
   }
 
-  const { messages, caseContext, issuesFiledInSession } = req.body;
+  const { messages, caseContext, issuesFiledInSession, page } = req.body ?? {};
 
-  if (!messages || !Array.isArray(messages)) {
-    return res.status(400).json({ error: "Missing messages array" });
+  // History caps (Edie guardrails E1): the last 12 messages, 4,000 characters each (the newest
+  // over that is refused with 413), 24,000 in all, user/assistant text only.
+  const history = prepareHistory(messages);
+  if (!history.ok) {
+    return res.status(history.status).json({ error: history.error });
   }
 
   if (!isAiConfigured("edie")) {
@@ -89,19 +93,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const filedCount = typeof issuesFiledInSession === "number" ? issuesFiledInSession : 0;
-  const userManualContext = getUserManualContext();
-  // Identical for every user, case and turn, so the provider can reuse it as a cached prefix. The parts
-  // that vary (open case, remaining issue slots) go in a <context> block at the start of the
-  // conversation instead.
-  const systemPrompt = buildSystemPrompt(userManualContext);
+  // The page Edie is open on picks the manual module(s); an unknown or missing page gets the shared
+  // part only (README, FAQ, Edie, search bar, module index).
+  const pageId = isEdiePage(page) ? page : undefined;
+  const manual = getManualForPage(pageId);
+  // Identical for every user, case and turn on this page, so the provider can reuse it as a cached
+  // prefix (and every page shares everything before its own module). The parts that vary (open case,
+  // remaining issue slots) go in a <context> block in the newest user message instead.
+  const systemPrompt = buildSystemPrompt(manual, pageId);
 
-  // Chat history as AI-layer messages, with the context block ahead of it.
-  const history: AiMessage[] = messages.map((m: { role: string; content: string }) => ({
-    role: m.role === "assistant" ? "assistant" : "user",
-    parts: [{ type: "text", text: m.content }],
-  }));
-  const conversation: AiMessage[] = withContextBlock(
-    history, buildContextBlock(caseContext, filedCount), (text): AiPart => ({ type: "text", text }),
+  // Only the allowed case fields, cleaned and capped. Anything else (including the free-text string
+  // older versions of the app sent) is ignored, so free text never reaches the model as case data.
+  const caseData = validateCaseContext(caseContext);
+
+  // Chat history as AI-layer messages, with the context block at the start of the newest one.
+  const conversation: AiMessage[] = withContextInNewestTurn(
+    history.messages.map((m): AiMessage => ({ role: m.role, parts: [{ type: "text", text: m.content }] })),
+    buildContextBlock(caseData, filedCount),
+    (text): AiPart => ({ type: "text", text }),
   );
 
   // One deadline across every turn of the tool loop below, so a slow multi-step reply still
@@ -112,7 +121,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // One `ai_call` ledger event for the whole request (U.3): every tool-loop turn's usage summed,
   // `metadata.turns` = AI calls made. Written after the stream is done but before the response
   // ends (Vercel may freeze the function once it has), and on Stop/abort/failure too, with whatever
-  // usage had been reported. The request carries no caseId (only free-text case context), so none
+  // usage had been reported. The request carries no caseId (only the validated case facts), so none
   // is logged.
   const aiCall = trackAiCall(auth.userId, "edie", { includeTurns: true });
 
@@ -154,6 +163,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let turn = 0;
   try {
     let draft: { title: string; body: string } | null = null;
+    // Whether search_github_issues has run in *this* request. A draft is only accepted after one:
+    // the browser owns the history, so "I already searched" in an earlier (possibly made-up)
+    // assistant message doesn't count (Edie guardrails E1, faked history).
+    let searchedThisRequest = false;
+    let draftRefused = false;
 
     while (turn < MAX_TOOL_TURNS) {
       turn++;
@@ -206,9 +220,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (filedCount >= MAX_ISSUES_PER_SESSION) {
           // Hard-enforced even if the model ignored the instruction.
           sendText(`${sentText ? "\n\n" : ""}This conversation has already filed ${MAX_ISSUES_PER_SESSION} issues — that's the limit per chat session. Please file this one manually on GitHub if it still needs tracking.`);
-        } else {
-          draft = { title: args.title, body: args.body };
+          break;
         }
+        if (!searchedThisRequest) {
+          // No search yet in this request: refuse the draft and tell the model to search first. It
+          // usually searches and drafts again within MAX_TOOL_TURNS; if it runs out of turns, the
+          // person gets a plain message below and no draft.
+          console.warn("[focus-chat] draft_github_issue before search_github_issues: refused, asked to search first");
+          draftRefused = true;
+          conversation.push({
+            role: "tool",
+            parts: [{
+              type: "tool_result",
+              id: functionCall.id,
+              name,
+              result: {
+                error: "search_required",
+                message: "No draft was made. Call search_github_issues for this turn first, then draft only if there's no matching issue.",
+              },
+            }],
+          });
+          continue;
+        }
+        draft = { title: args.title, body: args.body };
         break;
       }
 
@@ -222,6 +256,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           results = { error: "search_failed" };
         }
         console.log(`[focus-chat] GitHub search: ${msSince(searchStart)}ms`);
+        searchedThisRequest = true;
         conversation.push({
           role: "tool",
           parts: [{ type: "tool_result", id: functionCall.id, name, result: { results } }],
@@ -243,7 +278,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (draft) {
       send({ type: "issue-draft", draft });
     } else if (!sentText) {
-      sendText("Sorry, I couldn't generate a response.");
+      sendText(draftRefused
+        ? "I couldn't check for an existing GitHub issue, so I haven't drafted one. Please try again."
+        : "Sorry, I couldn't generate a response.");
     }
     send({ type: "done" });
     console.log(`[focus-chat] request total ${msSince(requestStart)}ms over ${turn} turn(s)`);
