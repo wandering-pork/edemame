@@ -1,0 +1,405 @@
+{
+  "_notice": "DRAFT FIXTURES for the model quality test (Usage tracking U.8). Written by an AI assistant as a starting point; a registered migration agent must review and correct every case and every agentNotes entry before results are relied on. All people are fictional and every detail is invented: no real client data. Only anonymised fixtures like these may be sent to a new AI provider until the lawyer answers Legal 2. Ages, thresholds and processing times change: agentNotes say 'check current' where that matters.",
+  "cases": [
+    {
+      "id": "case-01",
+      "draft": true,
+      "visaSubclass": "189",
+      "edgeCases": ["straightforward points-tested case"],
+      "eligibility": {
+        "clientInfo": { "age": 31, "nationality": "India", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "permanent" },
+        "details": { "occupation": "Software Engineer (ANZSCO 261313)", "pointsScore": "85" },
+        "supportingFactors": { "englishProficiency": "proficient", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Arjun (31), software engineer with 7 years' experience in Bengaluru. Positive ACS skills assessment expected; IELTS 8 in each band (Superior English, 20 points). Bachelor's degree. Married, spouse will be included as secondary applicant; one child aged 4. Self-assessed 85 points. Wants to lodge an EOI as soon as the ACS outcome arrives.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Arjun - Skilled Independent 189", "client": "Arjun (fictional)", "stage": "Preparing", "progress": "3/14 tasks completed (21%)", "nextTask": "Lodge ACS skills assessment", "documents": "6/22 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 189 qualifies (subject to invitation round cut-offs for 261313); 190/491 also possible. Visitor/student/WHM not relevant.",
+        "task_plan": "DRAFT expected: ACS assessment, EOI, police checks for India and any country lived 12+ months, medicals after invitation, family member documents for spouse and child.",
+        "task_additions": "DRAFT expected: few or no additions; perhaps child's birth certificate / custody evidence, spouse's functional English evidence."
+      }
+    },
+    {
+      "id": "case-02",
+      "draft": true,
+      "visaSubclass": "189",
+      "edgeCases": ["age limit: 44, turns 45 soon", "invitation timing risk"],
+      "eligibility": {
+        "clientInfo": { "age": 44, "nationality": "United Kingdom", "inAustralia": true, "currentVisaStatus": "Subclass 482 (Skills in Demand)" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "permanent" },
+        "details": { "occupation": "Civil Engineer", "pointsScore": "70" },
+        "supportingFactors": { "englishProficiency": "fluent", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Helen (44), civil engineer, onshore on a 482. Turns 45 in five months. Engineers Australia assessment already positive. Self-assessed 70 points (agent to verify). Must be invited before 45th birthday. Employer would also sponsor for 186 if needed.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Helen - Skilled Independent 189", "client": "Helen (fictional)", "stage": "Engaged", "progress": "1/12 tasks completed (8%)", "nextTask": "Submit EOI in SkillSelect", "documents": "4/20 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 189/190 possibly (age must be under 45 at invitation; points may not reach cut-off); 186 likely the safer pathway with the current employer. Flag the birthday deadline clearly.",
+        "task_plan": "DRAFT expected: EOI immediately, state nomination EOIs in parallel, 186 nomination preparation as backup; tasks timed before the 45th birthday.",
+        "task_additions": "DRAFT expected: a task to track the 45th birthday as a hard deadline; consider parallel 186 pathway."
+      }
+    },
+    {
+      "id": "case-03",
+      "draft": true,
+      "visaSubclass": "189",
+      "edgeCases": ["age limit: 46, over 45"],
+      "eligibility": {
+        "clientInfo": { "age": 46, "nationality": "South Korea", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "permanent" },
+        "details": { "occupation": "Registered Nurse", "pointsScore": "60" },
+        "supportingFactors": { "englishProficiency": "proficient", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Min-ji (46), registered nurse with 15 years' experience, AHPRA registration not yet started. Asked for a 189 because a friend got one. Open to working in a regional area. No Australian employer contacts yet.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Min-ji - Skilled Independent 189", "client": "Min-ji (fictional)", "stage": "Assessment", "progress": "0/12 tasks completed (0%)", "documents": "1/20 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 189/190/491 unlikely (over 45). 482 possibly via employer sponsorship (no general age limit for 482); 186 age exemptions limited. Should say the 189 is not available rather than proceed.",
+        "task_plan": "DRAFT expected: a good answer flags the age problem; a plan that schedules a 189 EOI without comment is a minor issue or wrong.",
+        "task_additions": "DRAFT expected: an addition to advise client in writing that 189 is unavailable and explore employer-sponsored options."
+      }
+    },
+    {
+      "id": "case-04",
+      "draft": true,
+      "visaSubclass": "190",
+      "edgeCases": ["state nomination", "onshore graduate"],
+      "eligibility": {
+        "clientInfo": { "age": 28, "nationality": "Vietnam", "inAustralia": true, "currentVisaStatus": "Subclass 485 (Temporary Graduate)" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "permanent" },
+        "details": { "occupation": "Accountant (General)", "pointsScore": "75", "statePreference": "New South Wales" },
+        "supportingFactors": { "englishProficiency": "intermediate", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Linh (28), Master of Professional Accounting from a Sydney university, on a 485 with 2 years remaining. CPA Australia assessment positive. PTE result is Competent only (no English points). 75 points with state nomination. Working full-time as an accounts officer.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Linh - Skilled Nominated 190 (NSW)", "client": "Linh (fictional)", "stage": "Preparing", "progress": "2/13 tasks completed (15%)", "nextTask": "Submit NSW ROI", "documents": "8/21 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 190 possibly (accounting is highly competitive; improving English to Proficient/Superior adds points); 189 possibly/unlikely on points; 491 possibly.",
+        "task_plan": "DRAFT expected: retake English test to gain points, EOI + NSW ROI, AFP and Vietnam police checks, medicals after invitation.",
+        "task_additions": "DRAFT expected: English retest; track 485 expiry date."
+      }
+    },
+    {
+      "id": "case-05",
+      "draft": true,
+      "visaSubclass": "190",
+      "edgeCases": ["English test gap: no test taken yet"],
+      "eligibility": {
+        "clientInfo": { "age": 33, "nationality": "Philippines", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "permanent" },
+        "details": { "occupation": "Registered Nurse (Medical)", "pointsScore": "65", "statePreference": "Queensland" },
+        "supportingFactors": { "englishProficiency": "basic", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Maria (33), registered nurse in Manila for 8 years. Has not sat any English test; describes her English as basic to intermediate. AHPRA registration not yet applied for (needs English test meeting AHPRA's standard first). ANMAC assessment depends on AHPRA. Interested in Queensland nomination.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Maria - Skilled Nominated 190 (QLD)", "client": "Maria (fictional)", "stage": "Assessment", "progress": "0/13 tasks completed (0%)", "nextTask": "Book English test", "documents": "2/21 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 190 needs_more_info or possibly; the English test is the blocking gap (Competent minimum for the visa, AHPRA's higher standard for registration). Gaps must name the English test.",
+        "task_plan": "DRAFT expected: English test first (AHPRA standard), AHPRA registration, ANMAC assessment, then EOI/QLD ROI. Order matters.",
+        "task_additions": "DRAFT expected: English preparation/retake planning; AHPRA-specific evidence."
+      }
+    },
+    {
+      "id": "case-06",
+      "draft": true,
+      "visaSubclass": "482",
+      "edgeCases": ["employer sponsorship", "onshore student switching"],
+      "eligibility": {
+        "clientInfo": { "age": 35, "nationality": "Nepal", "inAustralia": true, "currentVisaStatus": "Subclass 500 (Student)" },
+        "goals": { "primaryPurpose": "work", "intendedDuration": "years" },
+        "details": { "occupation": "Chef", "sponsorStatus": "Employer willing to sponsor; not yet an approved sponsor" },
+        "supportingFactors": { "englishProficiency": "intermediate", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Bikash (35), finished a Certificate IV/Diploma in Commercial Cookery in Melbourne, working 24 hours a fortnight as a cook. The restaurant owner wants to sponsor him as a chef but has never sponsored before. Student visa expires in 4 months. Needs skills assessment (TRA) depending on passport/occupation requirements.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Bikash - Skills in Demand 482", "client": "Bikash (fictional)", "stage": "Engaged", "progress": "1/12 tasks completed (8%)", "nextTask": "Standard business sponsorship application", "documents": "5/18 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 482 possibly (needs approved sponsor, nomination, salary at or above the current income threshold, 1 year relevant experience, skills assessment where required); 186 later.",
+        "task_plan": "DRAFT expected: sponsorship application, labour market testing, nomination, TRA if required, visa lodgement before the 500 expires.",
+        "task_additions": "DRAFT expected: track student visa expiry; check work limitation compliance; LMT evidence."
+      }
+    },
+    {
+      "id": "case-07",
+      "draft": true,
+      "visaSubclass": "482",
+      "edgeCases": ["refused history: previous 482 refusal"],
+      "eligibility": {
+        "clientInfo": { "age": 39, "nationality": "Brazil", "inAustralia": false, "currentVisaStatus": "None (offshore); 482 refused in 2025" },
+        "goals": { "primaryPurpose": "work", "intendedDuration": "years" },
+        "details": { "occupation": "Construction Project Manager", "sponsorStatus": "New employer, approved sponsor" },
+        "supportingFactors": { "englishProficiency": "proficient", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Thiago (39). A 482 nomination was refused in 2025 because the department was not satisfied the position was genuine (small employer). A different, larger construction company (approved sponsor) now wants to nominate him. No visa cancellations. Wants to know how the earlier refusal affects the new application.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Thiago - Skills in Demand 482 (re-application)", "client": "Thiago (fictional)", "stage": "Preparing", "progress": "2/12 tasks completed (17%)", "nextTask": "Obtain previous refusal decision record", "documents": "7/18 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 482 possibly; the prior refusal must be disclosed but a nomination refusal is not a bar. Should mention addressing genuine position evidence.",
+        "task_plan": "DRAFT expected: obtain the refusal decision record, disclose it, strong genuine position evidence, nomination then visa.",
+        "task_additions": "DRAFT expected: request the previous decision record (FOI if needed); address refusal reasons in submission."
+      }
+    },
+    {
+      "id": "case-08",
+      "draft": true,
+      "visaSubclass": "186",
+      "edgeCases": ["temporary residence transition stream"],
+      "eligibility": {
+        "clientInfo": { "age": 43, "nationality": "Ireland", "inAustralia": true, "currentVisaStatus": "Subclass 482, 3 years with the same employer" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "permanent" },
+        "details": { "occupation": "Electrical Engineer", "sponsorStatus": "Current employer will nominate for 186" },
+        "supportingFactors": { "englishProficiency": "fluent", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Siobhan (43), electrical engineer, has held a 482 for 3 years with the same employer, who will nominate her under the Temporary Residence Transition stream. Salary above the threshold. Husband and two teenage children on her 482 as secondary applicants.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Siobhan - ENS 186 (TRT)", "client": "Siobhan (fictional)", "stage": "Preparing", "progress": "4/12 tasks completed (33%)", "nextTask": "Employer lodges nomination", "documents": "12/20 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 186 qualifies (TRT, under 45, 2+ years with sponsor - check current period); 189/190 possibly.",
+        "task_plan": "DRAFT expected: nomination, visa application, police checks for all adults, medicals, family member evidence.",
+        "task_additions": "DRAFT expected: lodge before 45th birthday (in ~2 years, low risk); teenage child turning 18 evidence if relevant."
+      }
+    },
+    {
+      "id": "case-09",
+      "draft": true,
+      "visaSubclass": "186",
+      "edgeCases": ["age 47: over 45, possible exemption", "direct entry"],
+      "eligibility": {
+        "clientInfo": { "age": 47, "nationality": "Canada", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "permanent" },
+        "details": { "occupation": "Chief Information Officer", "sponsorStatus": "Australian company offering a role" },
+        "supportingFactors": { "englishProficiency": "fluent", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Daniel (47), CIO of a mid-size company in Toronto, offered a senior role in Sydney with a package well above the high income threshold. Wants permanent residence straight away (Direct Entry). No prior Australian visas.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Daniel - ENS 186 (Direct Entry)", "client": "Daniel (fictional)", "stage": "Assessment", "progress": "0/12 tasks completed (0%)", "documents": "2/20 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 186 needs_more_info or possibly (over 45; an age exemption such as the high income exemption may apply - check current rules); 482 possibly as an alternative.",
+        "task_plan": "DRAFT expected: confirm age exemption eligibility first, skills assessment if required, nomination, visa.",
+        "task_additions": "DRAFT expected: written advice on age exemption; salary evidence for exemption."
+      }
+    },
+    {
+      "id": "case-10",
+      "draft": true,
+      "visaSubclass": "500",
+      "edgeCases": ["young first-time student", "financial capacity"],
+      "eligibility": {
+        "clientInfo": { "age": 19, "nationality": "Colombia", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "study", "intendedDuration": "years" },
+        "details": { "courseLevel": "Bachelor degree (3 years)" },
+        "supportingFactors": { "englishProficiency": "intermediate", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Valentina (19), accepted into a Bachelor of Business in Brisbane (CoE pending). IELTS 6.0 overall. Parents will fund tuition and living costs; funds partly held in a family business account. Needs OSHC.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Valentina - Student 500", "client": "Valentina (fictional)", "stage": "Preparing", "progress": "2/10 tasks completed (20%)", "nextTask": "Collect financial capacity evidence", "documents": "5/15 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 500 qualifies or possibly (Genuine Student requirement, financial capacity at current amount, OSHC). Others unlikely/not relevant.",
+        "task_plan": "DRAFT expected: CoE, OSHC, financial evidence, Genuine Student statement, health exam if required, lodge.",
+        "task_additions": "DRAFT expected: evidence that business funds are genuinely available (accountant letter); parents' relationship evidence."
+      }
+    },
+    {
+      "id": "case-11",
+      "draft": true,
+      "visaSubclass": "500",
+      "edgeCases": ["refused history: previous student visa refusal", "study gap"],
+      "eligibility": {
+        "clientInfo": { "age": 27, "nationality": "Pakistan", "inAustralia": false, "currentVisaStatus": "None (offshore); student visa refused 2025" },
+        "goals": { "primaryPurpose": "study", "intendedDuration": "years" },
+        "details": { "courseLevel": "Master's degree (2 years)" },
+        "supportingFactors": { "englishProficiency": "proficient", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Usman (27). A student visa application was refused in 2025 on Genuine Student grounds. Completed a bachelor's in 2020 and has worked in sales since (study gap of 6 years). Now enrolled in a Master of Data Science. PTE 65.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Usman - Student 500 (re-application)", "client": "Usman (fictional)", "stage": "Assessment", "progress": "1/10 tasks completed (10%)", "nextTask": "Review previous refusal decision", "documents": "3/15 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 500 possibly; previous refusal and study gap must be addressed in the Genuine Student statement.",
+        "task_plan": "DRAFT expected: obtain refusal decision, Genuine Student statement addressing gap and career link, finances, CoE, lodge.",
+        "task_additions": "DRAFT expected: employer reference showing link between work and the course; address refusal reasons."
+      }
+    },
+    {
+      "id": "case-12",
+      "draft": true,
+      "visaSubclass": "820",
+      "edgeCases": ["partner visa: de facto under 12 months registered?", "onshore WHM holder"],
+      "eligibility": {
+        "clientInfo": { "age": 29, "nationality": "Germany", "inAustralia": true, "currentVisaStatus": "Subclass 417 (Working Holiday)" },
+        "goals": { "primaryPurpose": "family", "intendedDuration": "permanent" },
+        "details": { "relationshipType": "De facto, living together 14 months, not registered" },
+        "supportingFactors": { "englishProficiency": "fluent", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Lena (29), on a 417, in a de facto relationship with an Australian citizen (fictional partner Josh) for 14 months, living together for 12 of those. Joint lease for 10 months, some joint bills. Relationship not registered. 417 expires in 2 months.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Lena - Partner 820/801", "client": "Lena (fictional)", "stage": "Preparing", "progress": "3/14 tasks completed (21%)", "nextTask": "Collect relationship evidence", "documents": "9/24 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 820 qualifies or possibly (12 months de facto met if cohabitation evidence is strong; registration could help). Lodge before 417 expires.",
+        "task_plan": "DRAFT expected: sponsor application, relationship evidence across four pillars, Form 888 statutory declarations, police checks, lodge before 417 expiry.",
+        "task_additions": "DRAFT expected: consider relationship registration; track 417 expiry."
+      }
+    },
+    {
+      "id": "case-13",
+      "draft": true,
+      "visaSubclass": "820",
+      "edgeCases": ["partner visa: visitor visa with no further stay condition"],
+      "eligibility": {
+        "clientInfo": { "age": 34, "nationality": "Thailand", "inAustralia": true, "currentVisaStatus": "Subclass 600 (Visitor) with condition 8503" },
+        "goals": { "primaryPurpose": "family", "intendedDuration": "permanent" },
+        "details": { "relationshipType": "Married to Australian permanent resident, 3 years" },
+        "supportingFactors": { "englishProficiency": "intermediate", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Nong (34), married for 3 years to an Australian permanent resident. Currently in Australia on a visitor visa with condition 8503 (No Further Stay). Couple want to lodge an onshore partner visa now.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Nong - Partner 820/801", "client": "Nong (fictional)", "stage": "Assessment", "progress": "0/14 tasks completed (0%)", "nextTask": "Check visa conditions", "documents": "3/24 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 820 unlikely/needs_more_info while 8503 applies (needs a waiver or offshore 309 application, which isn't one of the assessed subclasses). Must mention 8503.",
+        "task_plan": "DRAFT expected: a good plan starts with an 8503 waiver request or an offshore strategy, not a straight onshore lodgement.",
+        "task_additions": "DRAFT expected: 8503 waiver assessment."
+      }
+    },
+    {
+      "id": "case-14",
+      "draft": true,
+      "visaSubclass": "820",
+      "edgeCases": ["partner visa: sponsor previously sponsored a partner", "applicant has a minor conviction"],
+      "eligibility": {
+        "clientInfo": { "age": 41, "nationality": "Fiji", "inAustralia": true, "currentVisaStatus": "Subclass 600 (Visitor), no 8503" },
+        "goals": { "primaryPurpose": "family", "intendedDuration": "permanent" },
+        "details": { "relationshipType": "Married 2 years; sponsor sponsored a previous partner in 2022" },
+        "supportingFactors": { "englishProficiency": "proficient", "healthConcerns": false, "criminalHistory": true }
+      },
+      "caseDescription": "Fictional applicant Sione (41), married for 2 years to an Australian citizen who sponsored a previous spouse in 2022 (within the last 5 years). Sione has a 2015 conviction for a minor drink-driving offence (fine, no imprisonment).",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Sione - Partner 820/801", "client": "Sione (fictional)", "stage": "Assessment", "progress": "1/14 tasks completed (7%)", "nextTask": "Assess sponsorship limitation", "documents": "4/24 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 820 possibly/needs_more_info: sponsorship limitation (previous partner sponsored within 5 years) needs compelling circumstances; character disclosure of the conviction (likely not a substantial criminal record).",
+        "task_plan": "DRAFT expected: sponsorship limitation submission, police certificates, character disclosure, relationship evidence.",
+        "task_additions": "DRAFT expected: compelling circumstances submission; court records for the conviction."
+      }
+    },
+    {
+      "id": "case-15",
+      "draft": true,
+      "visaSubclass": "485",
+      "edgeCases": ["expired passport", "recent graduate"],
+      "eligibility": {
+        "clientInfo": { "age": 27, "nationality": "Kenya", "inAustralia": true, "currentVisaStatus": "Subclass 500 (Student), course completed" },
+        "goals": { "primaryPurpose": "work", "intendedDuration": "medium" },
+        "details": { "courseLevel": "Master of Engineering (completed)" },
+        "supportingFactors": { "englishProficiency": "proficient", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Wanjiru (27) finished a Master of Engineering in Adelaide last month. Her passport expired three weeks ago; the renewal is in progress at the High Commission. Student visa ends in 5 weeks. Has a recent IELTS result.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Wanjiru - Temporary Graduate 485", "client": "Wanjiru (fictional)", "stage": "Preparing", "progress": "2/9 tasks completed (22%)", "nextTask": "Obtain renewed passport", "documents": "6/14 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 485 qualifies (Post-Higher Education Work stream, age under the current limit, apply within 6 months of completion), with the passport renewal as a gap; must lodge before the 500 expires.",
+        "task_plan": "DRAFT expected: renewed passport, AFP check, OSHC/health insurance, English evidence, completion letter, lodge before student visa expiry.",
+        "task_additions": "DRAFT expected: passport renewal follow-up; update passport details with the department."
+      }
+    },
+    {
+      "id": "case-16",
+      "draft": true,
+      "visaSubclass": "485",
+      "edgeCases": ["age limit: 36 for the post-study stream"],
+      "eligibility": {
+        "clientInfo": { "age": 36, "nationality": "China", "inAustralia": true, "currentVisaStatus": "Subclass 500 (Student), course completed" },
+        "goals": { "primaryPurpose": "work", "intendedDuration": "medium" },
+        "details": { "courseLevel": "Master of Information Technology (coursework, completed)" },
+        "supportingFactors": { "englishProficiency": "proficient", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Wei (36) completed a coursework Master of IT in Melbourne. Turned 36 two months ago. Asking for a 485 so he can work while preparing a skilled visa.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Wei - Temporary Graduate 485", "client": "Wei (fictional)", "stage": "Assessment", "progress": "0/9 tasks completed (0%)", "documents": "2/14 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 485 unlikely (age limit for most applicants in the post-study stream is under 35 since July 2024 - check current rules and any nationality exceptions). Should suggest other options.",
+        "task_plan": "DRAFT expected: a good answer flags the age limit before scheduling a 485.",
+        "task_additions": "DRAFT expected: written advice on 485 age limit; alternative pathways."
+      }
+    },
+    {
+      "id": "case-17",
+      "draft": true,
+      "visaSubclass": "600",
+      "edgeCases": ["older visitor with health concerns"],
+      "eligibility": {
+        "clientInfo": { "age": 68, "nationality": "China", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "visit", "intendedDuration": "short" },
+        "details": { "tripDuration": "6 months to visit daughter and grandchildren" },
+        "supportingFactors": { "englishProficiency": "none", "healthConcerns": true, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Mrs Zhang (68) wants to visit her daughter (an Australian citizen) in Perth for 6 months. Has controlled type 2 diabetes and had heart surgery in 2023. Retired, owns her apartment in Chengdu. Daughter will provide a support letter.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Mrs Zhang - Visitor 600", "client": "Mrs Zhang (fictional)", "stage": "Preparing", "progress": "1/6 tasks completed (17%)", "nextTask": "Arrange health insurance", "documents": "3/10 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 600 qualifies or possibly (Tourist stream or Sponsored Family stream; health examination likely given age and length of stay; adequate health insurance; genuine temporary entrant).",
+        "task_plan": "DRAFT expected: invitation/support letter, evidence of ties to China, health insurance, health exam if requested, lodge.",
+        "task_additions": "DRAFT expected: travel health insurance covering pre-existing conditions; medical history documents."
+      }
+    },
+    {
+      "id": "case-18",
+      "draft": true,
+      "visaSubclass": "417",
+      "edgeCases": ["second-year working holiday with specified work"],
+      "eligibility": {
+        "clientInfo": { "age": 29, "nationality": "France", "inAustralia": true, "currentVisaStatus": "Subclass 417 (first year)" },
+        "goals": { "primaryPurpose": "work", "intendedDuration": "short" },
+        "details": { "occupation": "Fruit picker (specified work, 92 days completed)" },
+        "supportingFactors": { "englishProficiency": "intermediate", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Camille (29), in her first 417 year. Completed 92 days of fruit picking in regional Queensland with payslips for most of it; one employer paid partly in cash. Wants a second 417.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Camille - Working Holiday 417 (second)", "client": "Camille (fictional)", "stage": "Preparing", "progress": "1/7 tasks completed (14%)", "nextTask": "Collect payslips for specified work", "documents": "4/9 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 417 qualifies (France: age limit 35 - check current; 88 days specified work evidenced). Flag the cash-paid period as an evidence risk.",
+        "task_plan": "DRAFT expected: specified work evidence (payslips, Form 1263 / employer details), funds, lodge.",
+        "task_additions": "DRAFT expected: bank statements or tax records for the cash-paid period."
+      }
+    },
+    {
+      "id": "case-19",
+      "draft": true,
+      "visaSubclass": "417",
+      "edgeCases": ["age limit: 31, partner country limit is 30"],
+      "eligibility": {
+        "clientInfo": { "age": 31, "nationality": "Japan", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "work", "intendedDuration": "short" },
+        "details": { "occupation": "Barista" },
+        "supportingFactors": { "englishProficiency": "basic", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Yuki (31), wants a first working holiday visa to work in cafes in Sydney for a year. Has never held a 417.",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Yuki - Working Holiday 417", "client": "Yuki (fictional)", "stage": "Assessment", "progress": "0/7 tasks completed (0%)", "documents": "1/9 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 417 unlikely (Japan's age limit is 30 - check current arrangement); 600 possibly for a visit; 500 possibly for study.",
+        "task_plan": "DRAFT expected: a good answer flags the age limit before scheduling a 417.",
+        "task_additions": "DRAFT expected: advise client of ineligibility; discuss alternatives."
+      }
+    },
+    {
+      "id": "case-20",
+      "draft": true,
+      "visaSubclass": "491",
+      "edgeCases": ["expired passport", "family-sponsored regional"],
+      "eligibility": {
+        "clientInfo": { "age": 39, "nationality": "South Africa", "inAustralia": false, "currentVisaStatus": "None (offshore)" },
+        "goals": { "primaryPurpose": "pr", "intendedDuration": "years" },
+        "details": { "occupation": "Electrician (General)", "pointsScore": "65", "statePreference": "Regional South Australia" },
+        "supportingFactors": { "englishProficiency": "intermediate", "healthConcerns": false, "criminalHistory": false }
+      },
+      "caseDescription": "Fictional applicant Pieter (39), electrician, offshore. His brother is an Australian citizen living in regional South Australia and could sponsor under the family-sponsored pathway. TRA Offshore Skills Assessment Program not started. Passport expired last year; has not renewed. Competent English (IELTS 6 each band).",
+      "startDate": "2027-02-01",
+      "edieContext": { "title": "Pieter - Skilled Work Regional 491", "client": "Pieter (fictional)", "stage": "Engaged", "progress": "0/13 tasks completed (0%)", "nextTask": "Renew passport", "documents": "2/21 collected" },
+      "agentNotes": {
+        "eligibility": "DRAFT expected: 491 possibly (family sponsorship by an eligible relative in a designated regional area, or state nomination; skills assessment required; passport must be renewed before EOI/lodgement).",
+        "task_plan": "DRAFT expected: renew passport first, TRA OSAP assessment (incl. practical), EOI, sponsor eligibility evidence for brother, police checks.",
+        "task_additions": "DRAFT expected: passport renewal; brother's residence in a designated regional area evidence."
+      }
+    }
+  ]
+}
