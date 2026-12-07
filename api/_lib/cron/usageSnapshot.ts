@@ -1,15 +1,5 @@
-import type { IncomingMessage, ServerResponse } from "http";
-import { serviceRoleRest } from "../_lib/firms";
-
-interface VercelRequest extends IncomingMessage {
-  method: string;
-  headers: Record<string, string | string[] | undefined>;
-}
-
-interface VercelResponse extends ServerResponse {
-  status(code: number): VercelResponse;
-  json(data: any): VercelResponse;
-}
+import { serviceRoleRest } from "../firms";
+import type { CronRequest, CronResponse } from "./types";
 
 export type RestFn = typeof serviceRoleRest;
 
@@ -27,8 +17,9 @@ export function utcDate(d: Date): string {
 
 /**
  * Daily usage snapshot (Usage tracking U.5, docs/plans/usage-tracking-and-ai-costs.md).
- * Vercel Cron calls this at 17:00 UTC (see vercel.json). Auth follows
- * api/keepalive.ts's CRON_SECRET pattern, except it fails closed: this
+ * Served at GET /api/cron/usage-snapshot by api/cron/[job].ts; Vercel Cron
+ * calls it at 17:00 UTC (see vercel.json). Auth follows
+ * keepalive's CRON_SECRET pattern (api/_lib/cron/keepalive.ts), except it fails closed: this
  * endpoint runs a service-role write, so with CRON_SECRET unset it refuses
  * every request instead of letting anyone in.
  *
@@ -42,7 +33,7 @@ export function createUsageSnapshotHandler(deps: UsageSnapshotDeps = {}) {
   const getSecret = deps.cronSecret ?? (() => process.env.CRON_SECRET);
   const now = deps.now ?? (() => new Date());
 
-  return async function handler(req: VercelRequest, res: VercelResponse) {
+  return async function handler(req: CronRequest, res: CronResponse) {
     const cronSecret = getSecret();
     if (!cronSecret) {
       console.error("usage-snapshot: CRON_SECRET is not configured");
@@ -71,5 +62,3 @@ export function createUsageSnapshotHandler(deps: UsageSnapshotDeps = {}) {
     }
   };
 }
-
-export default createUsageSnapshotHandler();

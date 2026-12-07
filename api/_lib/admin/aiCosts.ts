@@ -1,4 +1,4 @@
-import { createReportHandler, parseRange, queryParam, type AdminReportDeps } from "../_lib/adminReports";
+import { createReportHandler, parseRange, queryParam, type AdminReportDeps } from "../adminReports";
 
 /** GET /api/admin/ai-costs?from=YYYY-MM-DD&to=YYYY-MM-DD -> public.admin_ai_costs(p_from, p_to). Default: last 30 days. */
 export function createAdminAiCostsHandler(deps: AdminReportDeps = {}) {
@@ -11,5 +11,3 @@ export function createAdminAiCostsHandler(deps: AdminReportDeps = {}) {
     deps,
   );
 }
-
-export default createAdminAiCostsHandler();

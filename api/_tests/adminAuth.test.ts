@@ -1,4 +1,5 @@
-// Tests for api/_lib/adminAuth.ts and api/admin/login.ts / logout.ts / me.ts.
+// Tests for api/_lib/adminAuth.ts and the login / logout / me actions of
+// api/admin/[action].ts (handlers in api/_lib/admin/), driven through the dispatcher.
 // Lives in api/_tests/ (not api/admin/) because Vercel deploys every .ts file
 // under api/admin/ as a function.
 import { describe, expect, it, vi } from 'vitest';
@@ -22,9 +23,16 @@ vi.mock('crypto', async (importOriginal) => {
   timingSafeEqualSpy.fn = vi.fn(actual.timingSafeEqual);
   return { ...actual, default: { ...actual, timingSafeEqual: timingSafeEqualSpy.fn }, timingSafeEqual: timingSafeEqualSpy.fn };
 });
-import { createAdminLoginHandler } from '../admin/login';
-import logoutHandler from '../admin/logout';
-import { createAdminMeHandler } from '../admin/me';
+import { createAdminRouter, type AdminRouterDeps } from '../_lib/admin/router';
+
+/** One action of the admin dispatcher, routed via req.query.action as Vercel does for api/admin/[action].ts. */
+const adminAction = (action: string, d: AdminRouterDeps = {}) => {
+  const router = createAdminRouter(d);
+  return (r: any, res: any) => router({ ...r, query: { ...r.query, action } }, res);
+};
+const createAdminLoginHandler = (d: AdminRouterDeps) => adminAction('login', d);
+const logoutHandler = adminAction('logout');
+const createAdminMeHandler = (d: AdminRouterDeps) => adminAction('me', d);
 
 // Test-only fixture values, not real credentials.
 const ENV = {

@@ -33,7 +33,7 @@ Things to keep in mind:
 - **`cost_usd` is a lower bound when `unpriced_calls > 0`.** A model missing from
   `api/_lib/aiPricing.ts` is recorded with a null cost, never zero. Also check that the pricing
   table has been verified against Google's pricing page (its first rows were placeholders).
-- **Snapshots are taken once a day** at 17:00 UTC by `api/cron/usage-snapshot.ts`, so
+- **Snapshots are taken once a day** at 17:00 UTC by the `/api/cron/usage-snapshot` cron job (`api/_lib/cron/usageSnapshot.ts`), so
   `latest_snapshot` can be up to a day old.
 
 ## Saved queries

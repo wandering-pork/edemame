@@ -8,23 +8,23 @@ vi.hoisted(() => {
   process.env.SUPABASE_ANON_KEY = 'anon-key';
 });
 
-vi.mock('./_lib/auth', () => ({ verifySupabaseUser: vi.fn() }));
-vi.mock('./_lib/ledger', async importOriginal => {
-  const actual = await importOriginal<typeof import('./_lib/ledger')>();
+vi.mock('../_lib/auth', () => ({ verifySupabaseUser: vi.fn() }));
+vi.mock('../_lib/ledger', async importOriginal => {
+  const actual = await importOriginal<typeof import('../_lib/ledger')>();
   return { ...actual, accountContext: vi.fn(async () => ({ storageMode: 'cloud', firmId: null })), recordEvent: vi.fn(async () => true) };
 });
-vi.mock('./_lib/ai', async importOriginal => {
-  const actual = await importOriginal<typeof import('./_lib/ai')>();
+vi.mock('../_lib/ai', async importOriginal => {
+  const actual = await importOriginal<typeof import('../_lib/ai')>();
   return { ...actual, generate: vi.fn(), stream: vi.fn(), isAiConfigured: vi.fn(() => true) };
 });
 
-import focusChat from './focus-chat';
-import checkEligibility from './check-eligibility';
-import generateTasks from './generate-tasks';
-import scanPassport from './scan-passport-gemini';
-import { verifySupabaseUser } from './_lib/auth';
-import { recordEvent } from './_lib/ledger';
-import { generate, stream, type AiRequest, type AiResult } from './_lib/ai';
+import focusChat from '../focus-chat';
+import checkEligibility from '../check-eligibility';
+import generateTasks from '../generate-tasks';
+import scanPassport from '../scan-passport-gemini';
+import { verifySupabaseUser } from '../_lib/auth';
+import { recordEvent } from '../_lib/ledger';
+import { generate, stream, type AiRequest, type AiResult } from '../_lib/ai';
 
 const USER = '11111111-1111-1111-1111-111111111111';
 

@@ -9,7 +9,7 @@ import {
   type AdminRequest,
   type AdminResponse,
   type EnvLike,
-} from "../_lib/adminAuth";
+} from "../adminAuth";
 
 export interface AdminLoginDeps {
   env?: () => EnvLike;
@@ -59,5 +59,3 @@ export function createAdminLoginHandler(deps: AdminLoginDeps = {}) {
     return res.status(200).json({ ok: true });
   };
 }
-
-export default createAdminLoginHandler();

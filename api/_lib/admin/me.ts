@@ -1,5 +1,5 @@
-import { requireAdmin, type AdminAuthDeps, type AdminRequest, type AdminResponse } from "../_lib/adminAuth";
-import { rejectNonGet } from "../_lib/adminReports";
+import { requireAdmin, type AdminAuthDeps, type AdminRequest, type AdminResponse } from "../adminAuth";
+import { rejectNonGet } from "../adminReports";
 
 /** GET /api/admin/me: 200 { signedIn: true } with a valid session, else 401 (or 503 when unconfigured). */
 export function createAdminMeHandler(deps: AdminAuthDeps = {}) {
@@ -9,5 +9,3 @@ export function createAdminMeHandler(deps: AdminAuthDeps = {}) {
     return res.status(200).json({ signedIn: true });
   };
 }
-
-export default createAdminMeHandler();

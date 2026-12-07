@@ -1,11 +1,11 @@
-import { clearedSessionCookie, setAdminHeaders, type AdminRequest, type AdminResponse } from "../_lib/adminAuth";
+import { clearedSessionCookie, setAdminHeaders, type AdminRequest, type AdminResponse } from "../adminAuth";
 
 /**
  * POST /api/admin/logout: clears the admin session cookie. Needs no valid
  * session (signing out is always allowed) and works even when the console
  * isn't configured, so a stale cookie can always be removed.
  */
-export default async function handler(req: AdminRequest, res: AdminResponse) {
+export async function adminLogoutHandler(req: AdminRequest, res: AdminResponse) {
   setAdminHeaders(res);
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");

@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./_lib/auth', () => ({ verifySupabaseUser: vi.fn() }));
-vi.mock('./_lib/ledger', async importOriginal => {
-  const actual = await importOriginal<typeof import('./_lib/ledger')>();
+vi.mock('../_lib/auth', () => ({ verifySupabaseUser: vi.fn() }));
+vi.mock('../_lib/ledger', async importOriginal => {
+  const actual = await importOriginal<typeof import('../_lib/ledger')>();
   return { ...actual, accountContext: vi.fn(), recordEvent: vi.fn(async () => true) };
 });
 
-import handler, { MAX_EVENTS, clampOccurredAt } from './track';
-import { verifySupabaseUser } from './_lib/auth';
-import { accountContext, buildLedgerRow, recordEvent, type LedgerEventInput } from './_lib/ledger';
+import handler, { MAX_EVENTS, clampOccurredAt } from '../track';
+import { verifySupabaseUser } from '../_lib/auth';
+import { accountContext, buildLedgerRow, recordEvent, type LedgerEventInput } from '../_lib/ledger';
 
 const USER = '11111111-1111-1111-1111-111111111111';
 const OTHER_USER = '99999999-9999-9999-9999-999999999999';

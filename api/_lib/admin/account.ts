@@ -1,5 +1,5 @@
-import { requireAdmin, type AdminRequest, type AdminResponse } from "../_lib/adminAuth";
-import { callAdminRpc, parseAccountRef, queryParam, rejectNonGet, type AdminReportDeps } from "../_lib/adminReports";
+import { requireAdmin, type AdminRequest, type AdminResponse } from "../adminAuth";
+import { callAdminRpc, parseAccountRef, queryParam, rejectNonGet, type AdminReportDeps } from "../adminReports";
 
 /** GET /api/admin/account?kind=firm|user&id=<uuid> -> public.admin_account_detail(p_kind, p_id). 404 when unknown. */
 export function createAdminAccountHandler(deps: AdminReportDeps = {}) {
@@ -14,5 +14,3 @@ export function createAdminAccountHandler(deps: AdminReportDeps = {}) {
     return res.status(200).json({ data: result.data });
   };
 }
-
-export default createAdminAccountHandler();

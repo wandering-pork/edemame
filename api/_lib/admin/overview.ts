@@ -1,4 +1,4 @@
-import { createReportHandler, parseMonth, queryParam, type AdminReportDeps } from "../_lib/adminReports";
+import { createReportHandler, parseMonth, queryParam, type AdminReportDeps } from "../adminReports";
 
 /** GET /api/admin/overview?month=YYYY-MM -> public.admin_overview(p_month). */
 export function createAdminOverviewHandler(deps: AdminReportDeps = {}) {
@@ -11,5 +11,3 @@ export function createAdminOverviewHandler(deps: AdminReportDeps = {}) {
     deps,
   );
 }
-
-export default createAdminOverviewHandler();

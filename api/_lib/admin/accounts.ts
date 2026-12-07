@@ -1,5 +1,5 @@
-import { requireAdmin, type AdminRequest, type AdminResponse } from "../_lib/adminAuth";
-import { callAdminRpc, parseMonth, queryParam, rejectNonGet, toCsv, type AdminReportDeps } from "../_lib/adminReports";
+import { requireAdmin, type AdminRequest, type AdminResponse } from "../adminAuth";
+import { callAdminRpc, parseMonth, queryParam, rejectNonGet, toCsv, type AdminReportDeps } from "../adminReports";
 
 export const ACCOUNT_CSV_COLUMNS = [
   "account_kind",
@@ -42,5 +42,3 @@ export function createAdminAccountsHandler(deps: AdminReportDeps = {}) {
     return res.status(200).json({ data: rows });
   };
 }
-
-export default createAdminAccountsHandler();

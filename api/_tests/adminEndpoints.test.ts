@@ -1,13 +1,13 @@
-// Tests for the admin report endpoints (api/admin/*.ts) and api/_lib/adminReports.ts.
+// Tests for the admin report endpoints (api/admin/[action].ts -> api/_lib/admin/*.ts)
+// and api/_lib/adminReports.ts. Every request goes through the real dispatcher
+// (createAdminRouter), the same code api/admin/[action].ts exports.
 // Lives in api/_tests/ because Vercel deploys every .ts file under api/admin/ as a function.
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { COOKIE_NAME, readAdminConfig, signSession, type AdminConfig } from '../_lib/adminAuth';
 import { csvField, parseAccountRef, parseMonth, parseRange, toCsv, type RestFn } from '../_lib/adminReports';
-import { createAdminOverviewHandler } from '../admin/overview';
-import { createAdminAccountsHandler, ACCOUNT_CSV_COLUMNS } from '../admin/accounts';
-import { createAdminAccountHandler } from '../admin/account';
-import { createAdminAiCostsHandler } from '../admin/ai-costs';
-import { createAdminAlertsHandler } from '../admin/alerts';
+import { ACCOUNT_CSV_COLUMNS } from '../_lib/admin/accounts';
+import { adminActionFor, createAdminRouter, type AdminRouterDeps } from '../_lib/admin/router';
+import adminFunction from '../admin/[action]';
 
 // Test-only fixture values, not real credentials.
 const ENV = {
@@ -34,6 +34,17 @@ function req(query: Record<string, string> = {}, cookie: string | null = GOOD_CO
   if (cookie !== null) headers.cookie = cookie;
   return { method, headers, query };
 }
+
+/** A handler for one action, dispatched the way Vercel does it: the [action] segment in req.query.action. */
+const adminAction = (action: string) => (d: AdminRouterDeps) => {
+  const router = createAdminRouter(d);
+  return (r: any, res: any) => router({ ...r, query: { ...r.query, action } }, res);
+};
+const createAdminOverviewHandler = adminAction('overview');
+const createAdminAccountsHandler = adminAction('accounts');
+const createAdminAccountHandler = adminAction('account');
+const createAdminAiCostsHandler = adminAction('ai-costs');
+const createAdminAlertsHandler = adminAction('alerts');
 
 const okJson = (data: unknown) => vi.fn<RestFn>(async () => new Response(JSON.stringify(data), { status: 200 }));
 
@@ -256,5 +267,68 @@ describe('param parsers', () => {
     expect(parseAccountRef('firm', FIRM_ID)).toEqual({ ok: true, value: { kind: 'firm', id: FIRM_ID } });
     expect(parseAccountRef('firm', `${FIRM_ID}x`).ok).toBe(false);
     expect(parseAccountRef("firm' or 1=1", FIRM_ID).ok).toBe(false);
+  });
+});
+
+describe('api/admin/[action].ts dispatch', () => {
+  it('exports the router as the default function', () => {
+    expect(typeof adminFunction).toBe('function');
+  });
+
+  it('reads the action from req.query.action first, then from the URL', () => {
+    expect(adminActionFor({ query: { action: 'overview' }, url: '/api/admin/alerts' } as any)).toBe('overview');
+    expect(adminActionFor({ query: { action: ['accounts', 'x'] } } as any)).toBe('accounts');
+    expect(adminActionFor({ url: '/api/admin/ai-costs?from=2026-12-01' } as any)).toBe('ai-costs');
+    expect(adminActionFor({ query: {}, url: '/api/admin/me/' } as any)).toBe('me');
+    expect(adminActionFor({ url: 'https://edemame.vercel.app/api/admin/alerts' } as any)).toBe('alerts');
+    for (const url of ['/api/admin/', '/api/admin', '/api/admin/me/extra', '/api/other/me', '/api/admin/%E0%A4%A']) {
+      expect(adminActionFor({ url } as any)).toBeUndefined();
+    }
+  });
+
+  it.each(['nope', '__proto__', 'constructor', 'toString', 'ACCOUNTS', 'ai_costs', ''])('404s on unknown action %j and never touches the database', async (action) => {
+    const rest = okJson({});
+    const res = mockRes();
+    await createAdminRouter(deps(rest))({ ...req(), query: { action }, url: `/api/admin/${action}` }, res);
+    expect(res.statusCode).toBe(404);
+    expect(res.body).toEqual({ error: 'Not found' });
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-robots-tag']).toContain('noindex');
+    expect(rest).not.toHaveBeenCalled();
+  });
+
+  it('404s when neither req.query nor req.url names an action', async () => {
+    const res = mockRes();
+    await createAdminRouter(deps(okJson({})))({ method: 'GET', headers: {} } as any, res);
+    expect(res.statusCode).toBe(404);
+  });
+
+  it.each(['me', 'overview', 'accounts', 'account', 'ai-costs', 'alerts'])('%s requires the admin cookie whichever way the action is read', async (action) => {
+    for (const routed of [{ query: { action, kind: 'firm', id: FIRM_ID } }, { query: undefined, url: `/api/admin/${action}?kind=firm&id=${FIRM_ID}` }]) {
+      for (const cookie of [null, `${COOKIE_NAME}=forged.token`]) {
+        const rest = okJson({});
+        const res = mockRes();
+        await createAdminRouter(deps(rest))({ ...req({}, cookie), ...routed }, res);
+        expect(res.statusCode).toBe(401);
+        expect(rest).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('routes from req.url alone, reading query params from the URL too', async () => {
+    const rest = okJson({ mau: 3 });
+    const res = mockRes();
+    await createAdminRouter(deps(rest))({ method: 'GET', headers: { host: 'edemame.vercel.app', cookie: GOOD_COOKIE }, url: '/api/admin/overview?month=2026-11' } as any, res);
+    expect(rest).toHaveBeenCalledWith('rpc/admin_overview', { method: 'POST', body: { p_month: '2026-11-01' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ data: { mau: 3 } });
+  });
+
+  it('serves the CSV export through the dispatcher', async () => {
+    const res = mockRes();
+    await createAdminRouter(deps(okJson([])))({ ...req({}), query: undefined, url: '/api/admin/accounts?format=csv&month=2026-11' }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain('edamame-accounts-2026-11.csv');
   });
 });
