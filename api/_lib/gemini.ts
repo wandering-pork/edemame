@@ -114,6 +114,9 @@ async function attempt(
   }
 }
 
+/** One model's final response, and how many HTTP requests were sent to it. */
+type ModelResult = { response: Response; attempts: number };
+
 type TryOptions = {
   deadline: number;
   stream: boolean;
@@ -129,11 +132,12 @@ type TryOptions = {
  * retried on the same model: a model that just hung is likely to hang again, and the time is
  * better spent on the fallback.
  */
-async function tryModel(model: string, apiKey: string, body: unknown, opts: TryOptions): Promise<Response> {
+async function tryModel(model: string, apiKey: string, body: unknown, opts: TryOptions): Promise<ModelResult> {
   const { deadline, stream, signal } = opts;
   let payload = JSON.stringify(withThinkingLevel(body));
   let strippedThinking = false;
   let last: Response = syntheticFailure(504, `Gemini ${model}: no time left to try`);
+  let attempts = 0;
 
   for (let n = 1; n <= ATTEMPTS_PER_MODEL; n++) {
     if (signal?.aborted) break;
@@ -142,7 +146,8 @@ async function tryModel(model: string, apiKey: string, body: unknown, opts: TryO
 
     const timeoutMs = Math.min(opts.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS, remaining);
     const { response, timedOut } = await attempt(model, apiKey, payload, timeoutMs, stream, signal);
-    if (response.ok) return response;
+    attempts++;
+    if (response.ok) return { response, attempts };
     last = response;
     if (signal?.aborted) break;
 
@@ -160,7 +165,7 @@ async function tryModel(model: string, apiKey: string, body: unknown, opts: TryO
     if (opts.skipOverloadRetry && OVERLOAD_STATUSES.has(response.status)) break;
     if (n < ATTEMPTS_PER_MODEL) await sleep(BACKOFF_MS);
   }
-  return last;
+  return { response: last, attempts };
 }
 
 /**
@@ -209,7 +214,7 @@ async function callWithFallback(
   const deadline = Math.min(callerDeadline ?? Infinity, Date.now() + TOTAL_BUDGET_MS);
   const hasFallback = GEMINI_FALLBACK_MODEL !== GEMINI_MODEL;
 
-  const primary = await tryModel(GEMINI_MODEL, apiKey, body, {
+  const primaryResult = await tryModel(GEMINI_MODEL, apiKey, body, {
     deadline,
     stream,
     signal,
@@ -217,14 +222,46 @@ async function callWithFallback(
     attemptTimeoutMs: stream && hasFallback ? Math.min(STREAM_START_TIMEOUT_MS, ATTEMPT_TIMEOUT_MS) : undefined,
     skipOverloadRetry: hasFallback,
   });
+  const primary = primaryResult.response;
   if (primary.ok || signal?.aborted || !FALLBACK_STATUSES.has(primary.status) || !hasFallback) {
-    return primary;
+    return withCallInfo(primary, GEMINI_MODEL, primaryResult.attempts);
   }
 
   console.warn(`Gemini ${GEMINI_MODEL} unavailable (${primary.status}), falling back to ${GEMINI_FALLBACK_MODEL}`);
-  const fallback = await tryModel(GEMINI_FALLBACK_MODEL, apiKey, body, { deadline, stream, signal });
+  const fallbackResult = await tryModel(GEMINI_FALLBACK_MODEL, apiKey, body, { deadline, stream, signal });
+  const fallback = fallbackResult.response;
+  const attempts = primaryResult.attempts + fallbackResult.attempts;
   // Both failed: surface the primary's response if the fallback never got a real answer.
-  return fallback.ok || fallback.status !== 504 ? fallback : primary;
+  return fallback.ok || fallback.status !== 504
+    ? withCallInfo(fallback, GEMINI_FALLBACK_MODEL, attempts)
+    : withCallInfo(primary, GEMINI_MODEL, attempts);
+}
+
+/** Response headers saying which model answered and how many HTTP requests the call took (U.3 reads them). */
+export const MODEL_HEADER = "x-edamame-model";
+export const ATTEMPTS_HEADER = "x-edamame-attempts";
+
+/**
+ * Returns `response` with the call-info headers added. Headers on a `fetch()` response are
+ * immutable, so this always builds a new `Response` around the same (unread) body, status and
+ * headers. A streamed body is passed through untouched, not buffered.
+ */
+function withCallInfo(response: Response, model: string, attempts: number): Response {
+  const headers = new Headers(response.headers);
+  headers.set(MODEL_HEADER, model);
+  headers.set(ATTEMPTS_HEADER, String(attempts));
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/**
+ * Which model answered a `callGemini`/`streamGemini` response, how many HTTP requests it took, and
+ * whether the fallback model was used. `model` is null and `attempts` 0 if the headers are missing
+ * (e.g. a response that didn't come from this module).
+ */
+export function geminiCallInfo(response: Response): { model: string | null; attempts: number; fallbackUsed: boolean } {
+  const model = response.headers.get(MODEL_HEADER);
+  const attempts = Number(response.headers.get(ATTEMPTS_HEADER)) || 0;
+  return { model, attempts, fallbackUsed: model !== null && model !== GEMINI_MODEL };
 }
 
 /** Thrown by `readGeminiStream()` when a stream stalls or runs past the caller's deadline. */
