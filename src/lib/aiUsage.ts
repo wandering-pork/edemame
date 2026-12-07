@@ -1,6 +1,8 @@
 // Settings -> Usage's "AI usage" block (Edie guardrails E2): the `ai_usage_summary()` RPC's rows
 // (supabase/migrations/20261207000300_ai_turns.sql — totals per AI feature for the last 30 days,
-// never individual requests) shaped for display. Pure, so it's unit-tested.
+// never individual requests) shaped for display. Pure, so it's unit-tested. E3
+// (20261207000400_edie_scope_cooldown.sql) adds Edie's scope refusals and topic-check failures;
+// before that migration is applied the columns are missing and read as 0.
 //
 // These numbers come from `ai_turns`, the AI limiter, so they're the same counts the limits are
 // checked against. Cost isn't shown here: cost reporting lives in the server-side usage ledger.
@@ -15,6 +17,10 @@ export interface AiUsageSummaryRow {
   prompt_tokens: number | string;
   candidates_tokens: number | string;
   limit_hits: number | string;
+  /** E3: turns Edie's topic check refused. Missing before 20261207000400 is applied. */
+  scope_refusals?: number | string;
+  /** E3: turns where the topic check itself couldn't run. Missing before 20261207000400. */
+  scope_check_failures?: number | string;
 }
 
 export interface AiUsageLine {
@@ -23,6 +29,10 @@ export interface AiUsageLine {
   turns: number;
   tokens: number;
   limitHits: number;
+  /** Off-topic messages Edie declined (Edie only; 0 for the other features). */
+  scopeRefusals: number;
+  /** Messages answered (or refused by keyword) without a working topic check (Edie only). */
+  scopeCheckFailures: number;
 }
 
 export interface AiUsageSummary {
@@ -61,6 +71,8 @@ export function summariseAiUsage(rows: AiUsageSummaryRow[] | null | undefined, f
       turns: toNumber(row?.turns),
       tokens: toNumber(row?.prompt_tokens) + toNumber(row?.candidates_tokens),
       limitHits: toNumber(row?.limit_hits),
+      scopeRefusals: toNumber(row?.scope_refusals),
+      scopeCheckFailures: toNumber(row?.scope_check_failures),
     };
   });
   return {
