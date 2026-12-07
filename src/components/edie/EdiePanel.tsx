@@ -239,6 +239,8 @@ interface EdiePanelProps {
   filingIssueMessageId?: string | null;
   onConfirmIssueDraft: (messageId: string) => void;
   onCancelIssueDraft: (messageId: string) => void;
+  /** Edie is switched off (useEdieChat's `unavailableNotice`): shown in place of the chat box. */
+  unavailableNotice?: string | null;
 }
 
 /** Suggested next steps as stacked cards (label + detail). */
@@ -297,6 +299,7 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
   filingIssueMessageId,
   onConfirmIssueDraft,
   onCancelIssueDraft,
+  unavailableNotice,
 }) => {
   const isEmpty = !activeConv || activeConv.messages.length === 0;
   // Same limit the server enforces (it answers 413 over it); said here before sending.
@@ -434,7 +437,12 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
         <div ref={chatEndRef} />
       </div>
 
-      {/* Input */}
+      {/* Input, or the notice when Edie is switched off (503 from the AI_ENABLED / EDIE_ENABLED switches) */}
+      {unavailableNotice ? (
+        <p role="status" className="px-3.5 py-3 flex-shrink-0 border-t border-ink/10 dark:border-plate-ink/15 text-[12px] leading-snug text-ink-soft dark:text-plate-ink-soft">
+          {unavailableNotice}
+        </p>
+      ) : (<>
       {tooLong && (
         <p id="edie-too-long" role="alert" className="px-3.5 pt-2.5 text-[11.5px] leading-snug text-red-600 dark:text-red-400 border-t border-ink/10 dark:border-plate-ink/15">
           {EDIE_MESSAGE_TOO_LONG} ({chatInput.trim().length.toLocaleString()} now.)
@@ -476,6 +484,7 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
           </button>
         )}
       </div>
+      </>)}
     </div>
   );
 };

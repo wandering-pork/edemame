@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useAuth } from '../../contexts/AuthContext';
 import type { FocusChatMessage, FocusConversation } from '../../types';
-import { readAiBusyMessage } from '../../lib/aiErrors';
+import { readAiNotice } from '../../lib/aiErrors';
 import {
   EDIE_MAX_HISTORY_MESSAGES, EDIE_MAX_MESSAGE_CHARS, type EdieCaseContext, type EdiePage,
 } from '../../lib/ediePage';
@@ -40,6 +40,12 @@ export interface EdieChat {
   confirmIssueDraft: (messageId: string) => Promise<void>;
   cancelIssueDraft: (messageId: string) => void;
   chatEndRef: React.RefObject<HTMLDivElement>;
+  /**
+   * Set once the server says Edie is switched off (503 `ai_disabled`, the AI_ENABLED / EDIE_ENABLED
+   * kill switches): the message to show in place of the chat box. Null while Edie is available.
+   * The browser can't know in advance, so it's only set after the first refused message.
+   */
+  unavailableNotice: string | null;
 }
 
 /**
@@ -58,6 +64,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
   const [chatInput, setChatInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [filingIssueMessageId, setFilingIssueMessageId] = useState<string | null>(null);
+  const [unavailableNotice, setUnavailableNotice] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   // The reply being written, so Stop (or leaving the page) can cancel it.
   const abortRef = useRef<AbortController | null>(null);
@@ -204,10 +211,18 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
         signal: controller.signal,
       });
       if (!response.ok) {
-        // 413 (message too long) and 400 carry a message written to be shown as-is.
-        const shown = response.status === 413 || response.status === 400
-          ? await response.json().then(b => (typeof b?.error === 'string' ? b.error : null), () => null)
-          : await readAiBusyMessage(response);
+        // 413 (message too long) and 400 carry a message written to be shown as-is. So do the AI
+        // notices: busy (503 ai_busy) and a limit reached (429 ai_limit, "You've reached Edie's
+        // hourly limit. Try again in 12 minutes."), shown as Edie's reply. Switched off (503
+        // ai_disabled) also replaces the chat box with the notice.
+        let shown: string | null;
+        if (response.status === 413 || response.status === 400) {
+          shown = await response.json().then(b => (typeof b?.error === 'string' ? b.error : null), () => null);
+        } else {
+          const notice = await readAiNotice(response);
+          if (notice?.code === 'ai_disabled') setUnavailableNotice(notice.message);
+          shown = notice?.message ?? null;
+        }
         appendMessage(targetId, {
           id: uuidv4(),
           role: 'assistant',
@@ -217,6 +232,8 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
         });
         return;
       }
+      // Answered, so Edie is (back) on: a skill button can still send while the notice shows.
+      setUnavailableNotice(null);
 
       const applyEvent = (event: any) => {
         if (event?.type === 'text' && typeof event.delta === 'string') {
@@ -362,5 +379,6 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
     confirmIssueDraft,
     cancelIssueDraft,
     chatEndRef,
+    unavailableNotice,
   };
 }

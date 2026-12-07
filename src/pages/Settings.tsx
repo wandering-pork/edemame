@@ -17,6 +17,7 @@ import { saveHandle } from '@/lib/folderHandleStore';
 import { FIRM_JOB_TITLES, firmJobTitleLabel, firmRoleLabel } from '@/lib/firmDirectory';
 import { friendlyInviteError } from '@/lib/firmInvites';
 import { flushUsageEvents, track } from '@/services/usageTracking';
+import { summariseAiUsage, type AiUsageSummary, type AiUsageSummaryRow } from '@/lib/aiUsage';
 
 const initialsOf = (s: string) =>
   s
@@ -47,6 +48,9 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
   const [switchProgress, setSwitchProgress] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [usageEvents, setUsageEvents] = useState<UsageEvent[] | null>(null);
+  // "AI usage" (Edie guardrails E2): totals from the AI limiter, in both storage modes (everyone's
+  // signed in to Supabase). null while loading; 'error' if the RPC failed (e.g. not applied yet).
+  const [aiUsage, setAiUsage] = useState<AiUsageSummary | 'error' | null>(null);
   const navigate = useNavigate();
 
   // Firm section (Step 1 · 1G.5) state.
@@ -129,6 +133,23 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
     });
     return () => { cancelled = true; };
   }, [repositories]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) { setAiUsage('error'); return; }
+    let cancelled = false;
+    // Owners/admins in Cloud mode get the firm's totals; anyone else their own (decided server-side).
+    const fallbackScope = profile?.storageMode === 'cloud' && (firmRole === 'owner' || firmRole === 'admin') ? 'firm' : 'user';
+    supabase.rpc('ai_usage_summary').then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        console.error('Failed to load AI usage:', error.message);
+        setAiUsage('error');
+        return;
+      }
+      setAiUsage(summariseAiUsage(data as AiUsageSummaryRow[] | null, fallbackScope));
+    });
+    return () => { cancelled = true; };
+  }, [profile?.storageMode, firmRole, firm?.id]);
 
   const usageStats = React.useMemo(() => {
     const events = usageEvents ?? [];
@@ -745,6 +766,41 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
           <div className="px-6 pb-5 flex items-start gap-1.5 text-xs text-ink-faint dark:text-plate-ink-faint">
             <AlertTriangle size={13} className="flex-shrink-0 mt-0.5" />
             <span>Estimated AI cost is a placeholder ($0.00) until real Gemini pricing is configured — token counts above are accurate.</span>
+          </div>
+          {/* AI usage (Edie guardrails E2): turns and tokens per AI feature, last 30 days. */}
+          <div className="px-6 py-5 border-t border-ink/10 dark:border-plate-ink/15">
+            <h3 className="text-xs font-bold text-ink dark:text-plate-ink">AI usage · last 30 days</h3>
+            <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-0.5">
+              {aiUsage && aiUsage !== 'error' && aiUsage.scope === 'firm'
+                ? 'Everyone in your firm.'
+                : 'Just you.'}
+              {' '}Each AI feature has an hourly and a daily limit per person
+              {profile?.storageMode === 'cloud' ? ', and your firm has a shared daily AI allowance.' : '.'}
+            </p>
+            {aiUsage === 'error' ? (
+              <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-3">AI usage isn't available right now.</p>
+            ) : (
+              <table className="w-full mt-3 text-xs">
+                <thead>
+                  <tr className="text-left text-ink-faint dark:text-plate-ink-faint">
+                    <th className="font-semibold py-1">Feature</th>
+                    <th className="font-semibold py-1 text-right">Uses</th>
+                    <th className="font-semibold py-1 text-right">Tokens</th>
+                    <th className="font-semibold py-1 text-right">Limit reached</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(aiUsage?.lines ?? summariseAiUsage([]).lines).map(line => (
+                    <tr key={line.endpoint} className="border-t border-ink/5 dark:border-plate-ink/10 text-ink dark:text-plate-ink">
+                      <td className="py-1.5">{line.label}</td>
+                      <td className="py-1.5 text-right tabular-nums">{aiUsage === null ? '—' : line.turns.toLocaleString()}</td>
+                      <td className="py-1.5 text-right tabular-nums">{aiUsage === null ? '—' : line.tokens.toLocaleString()}</td>
+                      <td className="py-1.5 text-right tabular-nums">{aiUsage === null ? '—' : line.limitHits.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
 
