@@ -27,7 +27,11 @@ export const LEDGER_EVENT_TYPES = [
 ] as const;
 export type LedgerEventType = (typeof LEDGER_EVENT_TYPES)[number];
 
-export const AI_FEATURES = ['edie', 'eligibility', 'task_plan', 'task_additions', 'passport_scan'] as const;
+// `edie_scope` is Edie's topic check (api/_lib/edieScope.ts). It's a feature of its own so it can
+// have its own model (AI_MODEL_EDIE_SCOPE), but its calls are recorded on the Edie request's tracker,
+// so in practice they're folded into that request's one `edie` event (tokens, cost, metadata.turns)
+// rather than logged as separate `edie_scope` events.
+export const AI_FEATURES = ['edie', 'edie_scope', 'eligibility', 'task_plan', 'task_additions', 'passport_scan'] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
 export type StorageMode = 'local' | 'cloud';

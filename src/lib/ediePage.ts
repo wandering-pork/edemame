@@ -22,6 +22,21 @@ export const EDIE_MAX_HISTORY_MESSAGES = 12;
 export const EDIE_MESSAGE_TOO_LONG =
   'That message is too long for Edie. Please shorten it to 4,000 characters or fewer.';
 
+/**
+ * Case Details' fixed Edie skills that send a message, by id, with the exact text they send. Sent
+ * with the request's `skill` field so the server's topic check (api/_lib/edieScope.ts, which
+ * mirrors this list; a test checks they match) recognises them: it skips the check only when the id
+ * is on its allow-list AND the message is exactly that text. "Draft cover letter" and "Draft
+ * consultation checklist" are kept for now (Edie guardrails Decision 6, pending the owner's decision):
+ * they're the registered agent's own work product, not ghostwriting for a client.
+ */
+export const EDIE_SKILL_PROMPTS = {
+  summarise_case: 'Summarise where this case is up to, what is outstanding, and what I should do next.',
+  cover_letter: 'Please help me draft a cover letter for this immigration case.',
+  consultation_checklist: 'Draft a consultation checklist for this case.',
+} as const;
+export type EdieSkillId = keyof typeof EDIE_SKILL_PROMPTS;
+
 /** The Edie page for an app route, or undefined for a route with no manual module of its own. */
 export function ediePageForPath(pathname: string): EdiePage | undefined {
   const [first, second] = pathname.split('/').filter(Boolean);

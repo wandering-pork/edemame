@@ -22,4 +22,13 @@ describe('summariseAiUsage', () => {
     expect(s.totalTurns).toBe(14);
     expect(s.totalTokens).toBe(58500);
   });
+
+  it("E3: reads Edie's scope refusals and check failures, and 0 before the migration adds the columns", () => {
+    const s = summariseAiUsage([
+      { scope: 'user', endpoint: 'edie', turns: 9, prompt_tokens: 1, candidates_tokens: 1, limit_hits: 1, scope_refusals: '5', scope_check_failures: 2 },
+    ]);
+    expect(s.lines[0]).toMatchObject({ endpoint: 'edie', scopeRefusals: 5, scopeCheckFailures: 2 });
+    const before = summariseAiUsage([{ scope: 'user', endpoint: 'edie', turns: 3, prompt_tokens: 1, candidates_tokens: 1, limit_hits: 0 }]);
+    expect(before.lines[0]).toMatchObject({ scopeRefusals: 0, scopeCheckFailures: 0 });
+  });
 });

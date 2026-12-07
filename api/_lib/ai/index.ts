@@ -6,8 +6,8 @@
 //   2. call that provider's adapter (./gemini today; U.8 registers anthropic/openai);
 //   3. record the call and its usage on the ledger (api/_lib/logAiCall.ts), per the request's `log`.
 //
-// Model per feature: AI_MODEL_EDIE, AI_MODEL_ELIGIBILITY, AI_MODEL_TASK_PLAN,
-// AI_MODEL_TASK_ADDITIONS, AI_MODEL_PASSPORT_SCAN. The provider is inferred from the model id
+// Model per feature: AI_MODEL_EDIE, AI_MODEL_EDIE_SCOPE (Edie's topic check), AI_MODEL_ELIGIBILITY,
+// AI_MODEL_TASK_PLAN, AI_MODEL_TASK_ADDITIONS, AI_MODEL_PASSPORT_SCAN. The provider is inferred from the model id
 // prefix (gemini- → gemini, claude- → anthropic, gpt-/o<digit> → openai). A Gemini model named
 // there still falls back to GEMINI_FALLBACK_MODEL (no fallback when they're the same). A model
 // whose provider isn't registered is an `AiConfigError`, never a silent switch to another model.
@@ -72,6 +72,13 @@ export function resolveAiModel(feature: AiFeature): { provider: AiProvider; mode
   return { provider, models: provider.modelsFor(configured) };
 }
 
+/** Narrows a feature's models to the request's `modelRoute` (see `AiRequest.modelRoute`). Exported for tests. */
+export function routeModels(models: AiModelChoice, route: AiRequest['modelRoute']): AiModelChoice {
+  if (route === 'primary') return { primary: models.primary };
+  if (route === 'fallback') return { primary: models.fallback || models.primary };
+  return models;
+}
+
 /**
  * Whether the feature's provider is usable (setting valid, API key present). Endpoints check this
  * up front and answer 500 "API key not configured" otherwise; a bad setting is logged here.
@@ -114,7 +121,7 @@ export async function generate(req: AiRequest): Promise<AiResult> {
   const { tracker, owned } = trackerFor(req);
   try {
     const { provider, models } = resolveAiModel(req.feature);
-    const result = await provider.generate(req, models);
+    const result = await provider.generate(req, routeModels(models, req.modelRoute));
     tracker?.addCall(result);
     if (result.usage) tracker?.setUsage(result.usage);
     if (owned) await tracker!.finish(result.ok);
@@ -137,7 +144,7 @@ export async function stream(req: AiRequest): Promise<AiStream> {
   let started: AiStream;
   try {
     const { provider, models } = resolveAiModel(req.feature);
-    started = await provider.stream(req, models);
+    started = await provider.stream(req, routeModels(models, req.modelRoute));
   } catch (error) {
     if (error instanceof AiResponseError) tracker?.addCall(error.call);
     if (owned) await tracker!.finish(false);

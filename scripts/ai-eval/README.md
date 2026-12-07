@@ -6,7 +6,21 @@ endpoints use** (they're imported from `api/_lib/eligibilityPrompt.ts`, `taskPro
 `passportPrompt.ts` and `focusChatPrompt.ts`), and a registered agent scores the answers blind.
 Plan: `docs/plans/usage-tracking-and-ai-costs.md`, "U.8".
 
-Features: `eligibility`, `task_plan`, `task_additions`, `passport_scan`, `edie`.
+Features: `eligibility`, `task_plan`, `task_additions`, `passport_scan`, `edie`, `edie_scope`.
+
+`edie_scope` is Edie's topic check (Edie guardrails E3, `api/_lib/edieScope.ts`): each case in
+`fixtures/edie-scope.json` (in-scope immigration and product questions, short greetings, the Case
+Details skills, homework / IELTS essays / coding / "write my client an email", and injection
+attempts) runs through `checkEdieScope()` exactly as `api/focus-chat.ts` calls it, and is
+**auto-scored** pass/fail against its `expected` decision (`answer` or `refuse`, plus `expectedVia`
+where it matters, e.g. a skill must skip the check). It isn't on the blind scoring sheet; the run
+prints its pass rate per model (target 100%) and `results.csv` has `auto_score`/`auto_detail`. Its
+model is `AI_MODEL_EDIE_SCOPE` (the run sets it per model, as for every feature). Cheap: one small
+call per case, two when the first fails.
+
+```bash
+npx tsx ../scripts/ai-eval/run.ts --features edie_scope --models gemini-3.8-flash
+```
 
 ## Before you run it for real
 

@@ -71,6 +71,13 @@ export interface AiRequest {
   signal?: AbortSignal;
   /** Epoch ms. One shared deadline across several calls in one request (see `aiDeadline()`). */
   deadline?: number;
+  /**
+   * Which of the feature's models to ask. Default: the primary, falling back to the fallback model
+   * when it's overloaded or unavailable. `'primary'`: the primary only, no fallback. `'fallback'`:
+   * the fallback only (the primary when there's no separate fallback). Edie's topic check
+   * (api/_lib/edieScope.ts) uses these to run its own short primary-then-fallback sequence.
+   */
+  modelRoute?: 'primary' | 'fallback';
   log: AiLog;
 }
 

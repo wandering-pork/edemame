@@ -17,7 +17,7 @@ import { CaseFilesDragList } from '../components/case-details/CaseFilesDragList'
 import { createPortal } from 'react-dom';
 import { EdiePanel, type EdieSkill, type EdieSuggestion } from '../components/edie/EdiePanel';
 import { useEdieChat } from '../components/edie/useEdieChat';
-import { firstNameOf } from '../lib/ediePage';
+import { EDIE_SKILL_PROMPTS, firstNameOf, type EdieSkillId } from '../lib/ediePage';
 import { useEdie } from '../contexts/EdieContext';
 import { EdieButton } from '../components/edie/EdieButton';
 import { CaseOverview } from '../components/case-details/CaseOverview';
@@ -900,11 +900,13 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     page: 'case-details',
   });
 
-  /** Opens Edie and sends `msg` to the case chat straight away. */
-  const handleSkillAction = (msg: string) => {
+  /** Opens Edie and sends `msg` to the case chat straight away (`skill`: one of Edie's fixed skills). */
+  const handleSkillAction = (msg: string, skill?: EdieSkillId) => {
     edie.setOpen(true);
-    void chat.sendText(msg);
+    void chat.sendText(msg, skill);
   };
+  /** Sends one of Edie's fixed skills: its exact text plus its id, so the server's topic check recognises it. */
+  const sendSkill = (skill: EdieSkillId) => handleSkillAction(EDIE_SKILL_PROMPTS[skill], skill);
 
   // ---- Top-bar action handlers ----
   const handleEligibility = () => {
@@ -1206,9 +1208,11 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   // Edie's fixed AI skills. Each has exactly one home: here.
   const prefillTitle = 'Asks Edie in the chat';
   const edieSkills: EdieSkill[] = [
-    { id: 'summarise', label: 'Summarise case', title: prefillTitle, onSelect: () => handleSkillAction('Summarise where this case is up to, what is outstanding, and what I should do next.') },
-    { id: 'cover-letter', label: 'Draft cover letter', title: prefillTitle, onSelect: () => handleSkillAction('Please help me draft a cover letter for this immigration case.') },
-    { id: 'consultation-checklist', label: 'Draft consultation checklist', title: prefillTitle, onSelect: () => handleSkillAction('Draft a consultation checklist for this case.') },
+    { id: 'summarise', label: 'Summarise case', title: prefillTitle, onSelect: () => sendSkill('summarise_case') },
+    // Kept for now (Edie guardrails Decision 6, pending the owner's decision): the agent's own work
+    // product, so the topic check lets them through and Edie's prompt allows drafting them.
+    { id: 'cover-letter', label: 'Draft cover letter', title: prefillTitle, onSelect: () => sendSkill('cover_letter') },
+    { id: 'consultation-checklist', label: 'Draft consultation checklist', title: prefillTitle, onSelect: () => sendSkill('consultation_checklist') },
     { id: 'eligibility-check', label: 'Re-check eligibility', title: 'Opens the Visa Advisor for this client', onSelect: handleEligibility },
   ];
 

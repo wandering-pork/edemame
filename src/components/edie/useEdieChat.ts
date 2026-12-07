@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import type { FocusChatMessage, FocusConversation } from '../../types';
 import { readAiNotice } from '../../lib/aiErrors';
 import {
-  EDIE_MAX_HISTORY_MESSAGES, EDIE_MAX_MESSAGE_CHARS, type EdieCaseContext, type EdiePage,
+  EDIE_MAX_HISTORY_MESSAGES, EDIE_MAX_MESSAGE_CHARS, type EdieCaseContext, type EdiePage, type EdieSkillId,
 } from '../../lib/ediePage';
 
 interface UseEdieChatOptions {
@@ -32,8 +32,11 @@ export interface EdieChat {
   createConversation: () => void;
   /** Sends what's in the chat box. */
   sendMessage: () => Promise<void>;
-  /** Sends `text` straight away (Edie's suggestion and skill buttons), leaving the chat box alone. */
-  sendText: (text: string) => Promise<void>;
+  /**
+   * Sends `text` straight away (Edie's suggestion and skill buttons), leaving the chat box alone.
+   * `skill`: the fixed skill that sent it (EDIE_SKILL_PROMPTS), so the server's topic check knows.
+   */
+  sendText: (text: string, skill?: EdieSkillId) => Promise<void>;
   /** Stops the reply Edie is writing. What's already arrived is kept. */
   stopReply: () => void;
   filingIssueMessageId: string | null;
@@ -127,7 +130,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
     ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
   }), [session]);
 
-  const send = useCallback(async (raw: string, fromInput: boolean) => {
+  const send = useCallback(async (raw: string, fromInput: boolean, skill?: EdieSkillId) => {
     const text = raw.trim();
     // Over-long messages aren't sent: the chat box says so (EdiePanel) and keeps the text to edit.
     if (!text || isSending || text.length > EDIE_MAX_MESSAGE_CHARS) return;
@@ -206,6 +209,8 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
           caseContext: contextRef.current(),
           page,
           issuesFiledInSession,
+          // Only for a fixed skill's own text; the server checks the id and the text both match.
+          ...(skill ? { skill } : {}),
         }),
         // Aborting also closes the connection, which tells the server to stop asking Gemini.
         signal: controller.signal,
@@ -307,7 +312,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
   }, [isSending, activeConvId, conversations, caseId, page, updateConvs, appendMessage, authHeaders]);
 
   const sendMessage = useCallback(() => send(chatInput, true), [send, chatInput]);
-  const sendText = useCallback((text: string) => send(text, false), [send]);
+  const sendText = useCallback((text: string, skill?: EdieSkillId) => send(text, false, skill), [send]);
   const stopReply = useCallback(() => abortRef.current?.abort(), []);
 
   const patchMessage = useCallback((convId: string, messageId: string, patch: Partial<FocusChatMessage>) => {

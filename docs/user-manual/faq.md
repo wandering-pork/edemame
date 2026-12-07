@@ -13,6 +13,11 @@ tasks**, and passport scanning. When one of them can't run, it tells you why in 
 - **"You've reached … limit. Try again in …"**: you've hit a usage limit (see the next question).
   The message says how long to wait.
 - **"The AI service is busy right now…"**: the AI provider is overloaded. Try again in a minute.
+- **"I can only help with immigration, study-abroad and Edamame questions…"** (Edie): the message
+  was about something Edie doesn't help with, such as homework, test answers, coding, or writing a
+  client email for you. See "Why won't Edie write an email to my client?" below.
+- **"You've asked several questions Edie can't help with. Try again in 15 minutes."**: after five
+  such messages in an hour, Edie pauses for you for 15 minutes.
 
 ## Are there limits on how much I can use the AI features?
 
@@ -32,8 +37,21 @@ allowance across everyone and every feature; if the firm reaches it, the message
 feature never uses up another feature's limit. Limits may be adjusted over time.
 
 To see how much you've used, open **Settings → Usage** and look at **AI usage · last 30 days**: uses,
-tokens and how often a limit was reached, per feature. Firm owners and admins (Cloud Storage) see
+tokens and how often a limit was reached, per feature, plus how many messages Edie declined as off
+topic (these count as Edie messages). Firm owners and admins (Cloud Storage) see
 the whole firm's totals; everyone else sees their own.
+
+## Why won't Edie write an email to my client?
+
+Edie **advises rather than writes**. It can tell you what a client email, letter, Genuine Student
+statement or study plan should cover, and check a draft you paste in against the criteria, but it
+won't write those for you, or help with homework, exam or test answers (including IELTS and PTE
+essays), coding or anything unrelated to an immigration or study-abroad practice. On a case, the
+**Draft cover letter** (to the Department of Home Affairs) and **Draft consultation checklist**
+skills are the exceptions. See
+[What Edie will and won't help with](edie/getting-started.md#what-edie-will-and-wont-help-with).
+
+Settings → Usage shows how many messages Edie declined in the last 30 days.
 
 ## Where is my data stored?
 

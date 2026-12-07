@@ -75,6 +75,11 @@ describe('formatAnswer', () => {
     expect(formatAnswer('task_plan', [{ title: 'Medicals', description: 'Book', daysOffset: 30 }])).toBe('1. [day 30] Medicals: Book');
     expect(formatAnswer('edie', { text: '', draft: { title: 'T', body: 'B' } })).toBe('[Drafted GitHub issue]\nTitle: T\nB');
   });
+
+  it('renders a topic-check decision (E3)', () => {
+    expect(formatAnswer('edie_scope', { decision: 'refuse', via: 'classifier', category: 'academic_work' })).toBe('refuse (via classifier, academic_work)');
+    expect(formatAnswer('edie_scope', { decision: 'allow', via: 'skill', category: null })).toBe('allow (via skill)');
+  });
 });
 
 describe('summarise', () => {

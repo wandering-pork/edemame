@@ -152,7 +152,7 @@ export const geminiProvider: AiProvider = {
   modelsFor: (model) => ({ primary: model, fallback: GEMINI_FALLBACK_MODEL }),
 
   async generate(req: AiRequest, models: AiModelChoice): Promise<AiResult> {
-    const response = await callGemini(apiKey(), buildGeminiBody(req), { deadline: req.deadline, models });
+    const response = await callGemini(apiKey(), buildGeminiBody(req), { deadline: req.deadline, signal: req.signal, models });
     const info = geminiCallInfo(response);
     const failed: AiResult = {
       ok: false, status: response.status, text: '', json: null, toolCalls: [], parts: [], usage: null, ...info,

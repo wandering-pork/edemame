@@ -801,6 +801,20 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
                 </tbody>
               </table>
             )}
+            {/* Edie guardrails E3: how often Edie declined off-topic messages, and how often its topic check couldn't run. */}
+            {aiUsage && aiUsage !== 'error' && (() => {
+              const edieLine = aiUsage.lines.find(l => l.endpoint === 'edie');
+              if (!edieLine) return null;
+              return (
+                <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-2">
+                  Edie declined {edieLine.scopeRefusals.toLocaleString()} off-topic message{edieLine.scopeRefusals === 1 ? '' : 's'}
+                  {edieLine.scopeCheckFailures > 0
+                    ? `. Its topic check was unavailable for ${edieLine.scopeCheckFailures.toLocaleString()} message${edieLine.scopeCheckFailures === 1 ? '' : 's'}, which got a short answer or were declined.`
+                    : '.'}
+                  {' '}Several off-topic messages in an hour pause Edie for 15 minutes.
+                </p>
+              );
+            })()}
           </div>
         </div>
 

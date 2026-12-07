@@ -174,14 +174,14 @@ async function tryModel(model: string, apiKey: string, body: unknown, opts: TryO
  * falls back to GEMINI_FALLBACK_MODEL if the primary is overloaded/slow/unavailable/retired. Always
  * resolves (never throws) with the final `Response` — the caller still checks `.ok`, and can hand a
  * failure to `geminiFailure()` for the status and message to send back. Every failure is logged with
- * Google's error body, so a log line says *why*, not just the status.
+ * Google's error body, so a log line says *why*, not just the status. `signal` cancels it (499).
  */
 export async function callGemini(
   apiKey: string,
   body: unknown,
-  options: { deadline?: number; models?: GeminiModels } = {},
+  options: { deadline?: number; signal?: AbortSignal; models?: GeminiModels } = {},
 ): Promise<Response> {
-  return callWithFallback(apiKey, body, options.deadline, false, undefined, options.models);
+  return callWithFallback(apiKey, body, options.deadline, false, options.signal, options.models);
 }
 
 /**
