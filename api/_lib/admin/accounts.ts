@@ -5,6 +5,8 @@ export const ACCOUNT_CSV_COLUMNS = [
   "account_kind",
   "account_id",
   "firm_name",
+  "holder_name",
+  "holder_email",
   "storage_mode",
   "members",
   "cases_opened",

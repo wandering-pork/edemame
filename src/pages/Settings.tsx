@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Theme, UsageEvent, FirmJobTitle } from '../types';
-import { Moon, Sun, Save, Check, Palette, LogOut, FolderCog, AlertTriangle, Cloud, HardDrive, BarChart3, Building2 } from 'lucide-react';
+import { Moon, Sun, Save, Check, Palette, LogOut, FolderCog, AlertTriangle, Cloud, HardDrive, BarChart3, Building2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/ProfileContext';
 import { useLocalFolder } from '@/contexts/LocalFolderContext';
@@ -17,6 +17,8 @@ import { saveHandle } from '@/lib/folderHandleStore';
 import { FIRM_JOB_TITLES, firmJobTitleLabel, firmRoleLabel } from '@/lib/firmDirectory';
 import { friendlyInviteError } from '@/lib/firmInvites';
 import { flushUsageEvents, track } from '@/services/usageTracking';
+import { RecordedEventsTable } from '@/components/RecordedEventsTable';
+import { PRIVACY_POLICY_IS_DRAFT } from '@/lib/privacyPolicy';
 import { summariseAiUsage, type AiUsageSummary, type AiUsageSummaryRow } from '@/lib/aiUsage';
 
 const initialsOf = (s: string) =>
@@ -38,6 +40,31 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
   const [saved, setSaved] = useState(false);
   const { user, signOut } = useAuth();
   const { profile, updateProfile, refetchProfile } = useProfile();
+  const location = useLocation();
+  const [privacySaving, setPrivacySaving] = useState(false);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const trackingOptOut = profile?.usageTrackingOptOut ?? false;
+  const trackingBuildEnabled = import.meta.env.VITE_USAGE_TRACKING_ENABLED === 'true';
+
+  // /settings#privacy (linked from the privacy notice): React Router doesn't scroll to hashes.
+  useEffect(() => {
+    if (location.hash !== '#privacy') return;
+    const el = document.getElementById('privacy');
+    if (el) el.scrollIntoView({ block: 'start' });
+  }, [location.hash]);
+
+  const toggleUsageSharing = async () => {
+    setPrivacySaving(true);
+    setPrivacyError(null);
+    try {
+      await updateProfile({ usageTrackingOptOut: !trackingOptOut });
+    } catch (err) {
+      console.error('Failed to save usage sharing setting:', err);
+      setPrivacyError("Couldn't save this setting. Check your connection and try again.");
+    } finally {
+      setPrivacySaving(false);
+    }
+  };
   const { changeFolder } = useLocalFolder();
   const repositories = useRepositories();
   const { firm, role: firmRole, members: firmMembers, refreshDirectory, leaveFirm } = useFirm();
@@ -815,6 +842,68 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
                 </p>
               );
             })()}
+          </div>
+        </div>
+
+        {/* Privacy section (docs/plans/privacy-notice.md, P.3) */}
+        <div id="privacy" className="mt-6 scroll-mt-6 bg-paper-2 dark:bg-plate-card rounded-xl border border-ink/15 dark:border-plate-ink/20 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-ink/10 dark:border-plate-ink/15 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-edamame/10 dark:bg-edamame/15 text-edamame-600 dark:text-edamame-400 flex items-center justify-center">
+              <ShieldCheck size={16} />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-ink dark:text-plate-ink">Privacy</h2>
+              <p className="text-xs text-ink-faint dark:text-plate-ink-faint">What Edamame records about how you use the app.</p>
+            </div>
+          </div>
+          <div className="p-6">
+            <div className="flex items-start justify-between gap-6">
+              <div className="min-w-0">
+                <p id="share-usage-label" className="text-[13.5px] font-semibold text-ink dark:text-plate-ink">Share usage counts</p>
+                <p id="share-usage-help" className="mt-1 max-w-[60ch] text-xs leading-relaxed text-ink-soft dark:text-plate-ink-soft">
+                  Counts like &ldquo;opened a case&rdquo; or &ldquo;opened Templates&rdquo;, never client details. Turning this off doesn&rsquo;t stop AI feature use being recorded, because AI limits and billing depend on it.
+                </p>
+                {!trackingBuildEnabled && (
+                  <p className="mt-1 text-xs text-ink-faint dark:text-plate-ink-faint">Usage counts aren&rsquo;t being collected at the moment.</p>
+                )}
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!trackingOptOut}
+                aria-labelledby="share-usage-label"
+                aria-describedby="share-usage-help"
+                disabled={privacySaving || !profile}
+                onClick={toggleUsageSharing}
+                className={`relative mt-0.5 inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-edamame-700 disabled:opacity-60 ${
+                  !trackingOptOut ? 'bg-edamame-600' : 'bg-ink/25 dark:bg-plate-ink/30'
+                }`}
+              >
+                <span className="sr-only">{!trackingOptOut ? 'On' : 'Off'}</span>
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${!trackingOptOut ? 'translate-x-[22px]' : 'translate-x-0.5'}`}
+                />
+              </button>
+            </div>
+            {privacyError && <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">{privacyError}</p>}
+
+            <details className="group mt-5 rounded-lg border border-ink/10 dark:border-plate-ink/15">
+              <summary className="cursor-pointer select-none px-4 py-2.5 text-xs font-semibold text-ink dark:text-plate-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-edamame-700">
+                Everything that&rsquo;s recorded
+              </summary>
+              <div className="px-4 pb-4">
+                <p className="mb-2 text-xs text-ink-soft dark:text-plate-ink-soft">
+                  Each record also notes who did it, your firm (Cloud Storage), your storage mode, and when.
+                </p>
+                <RecordedEventsTable compact />
+              </div>
+            </details>
+
+            <p className="mt-4 text-xs text-ink-soft dark:text-plate-ink-soft">
+              <Link to="/privacy" className="font-semibold text-edamame-700 underline-offset-2 hover:underline dark:text-edamame-400">Read the privacy policy</Link>
+              {PRIVACY_POLICY_IS_DRAFT ? ' (draft, under review).' : '.'}
+            </p>
           </div>
         </div>
 

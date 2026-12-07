@@ -59,6 +59,9 @@ export interface AdminAccountRow {
   account_kind: AccountKind;
   account_id: string;
   firm_name: string | null;
+  /** The person behind the account: a firm's creator, or the solo user. */
+  holder_name: string | null;
+  holder_email: string | null;
   storage_mode: string | null;
   members: number | null;
   cases_opened: number;
@@ -89,6 +92,7 @@ export interface AdminAccountDetail {
   firm_name: string | null;
   members: number | null;
   last_active: string | null;
+  people: AdminAccountPerson[];
   monthly: AdminMonthlyRow[];
   ai_by_feature_30d: { feature: string; calls: number; failures: number; cost_usd: number; unpriced_calls: number }[];
   latest_snapshot: {
@@ -106,6 +110,84 @@ export interface AdminAccountDetail {
   } | null;
   self_reported: { reported_at: string; counts: Record<string, number> | null } | null;
   ai_turns_30d: { turns: number; limit_hits: number; errors: number } | null;
+}
+
+export interface AdminAccountPerson {
+  user_id: string;
+  email: string | null;
+  full_name: string | null;
+  /** Firm accounts only: owner | admin | member, and active | disabled. */
+  role: string | null;
+  status: string | null;
+  signed_up_at: string;
+  last_sign_in_at: string | null;
+}
+
+export interface AdminPerson {
+  user_id: string;
+  email: string | null;
+  full_name: string | null;
+  signed_up_at: string;
+  email_confirmed: boolean;
+  invited: boolean;
+  last_sign_in_at: string | null;
+  onboarded: boolean;
+  storage_mode: 'local' | 'cloud' | null;
+  firm_id: string | null;
+  firm_name: string | null;
+  firm_role: string | null;
+  firm_count: number;
+  has_client: boolean;
+  has_case: boolean;
+  has_ai: boolean;
+  last_event_at: string | null;
+  events_30d: number;
+  ai_calls_30d: number;
+  days_active_30d: number;
+  tracking_opted_out: boolean;
+}
+
+export interface AdminFunnelStep { key: string; label: string; count: number }
+
+export interface AdminFunnel {
+  from: string | null;
+  to: string | null;
+  steps: AdminFunnelStep[];
+  storage: { local: number; cloud: number; cloud_with_firm: number };
+}
+
+export interface AdminActivityRow {
+  event_id: string;
+  occurred_at: string;
+  type: string;
+  feature: string | null;
+  page: string | null;
+  ok: boolean | null;
+  cost_usd: number | null;
+  storage_mode: 'local' | 'cloud';
+  user_id: string;
+  user_email: string | null;
+  user_name: string | null;
+  account_kind: AccountKind;
+  account_id: string;
+  firm_name: string | null;
+}
+
+export interface AdminEngagement {
+  from: string;
+  to: string;
+  active_people: number;
+  daily: { day: string; active_people: number; events: number }[];
+  pages: { page: string; views: number; people: number }[];
+  features: { feature: string; calls: number; people: number }[];
+  actions: { type: string; count: number; people: number }[];
+}
+
+export interface AdminActivityQuery {
+  limit?: number;
+  before?: string | null;
+  kind?: AccountKind;
+  id?: string;
 }
 
 export interface AdminAiCostDay {
@@ -163,4 +245,25 @@ export const adminApi = {
   aiCosts: (from: string, to: string) =>
     get<AdminAiCosts>(`ai-costs?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   alerts: () => get<AdminAlert[]>('alerts'),
+  people: () => get<AdminPerson[]>('people'),
+  funnel: (from?: string | null, to?: string | null) => {
+    const q = new URLSearchParams();
+    if (from) q.set('from', from);
+    if (to) q.set('to', to);
+    const qs = q.toString();
+    return get<AdminFunnel>(`funnel${qs ? `?${qs}` : ''}`);
+  },
+  activity: (query: AdminActivityQuery = {}) => {
+    const q = new URLSearchParams();
+    if (query.limit) q.set('limit', String(query.limit));
+    if (query.before) q.set('before', query.before);
+    if (query.kind && query.id) {
+      q.set('kind', query.kind);
+      q.set('id', query.id);
+    }
+    const qs = q.toString();
+    return get<AdminActivityRow[]>(`activity${qs ? `?${qs}` : ''}`);
+  },
+  engagement: (from: string, to: string) =>
+    get<AdminEngagement>(`engagement?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
 };

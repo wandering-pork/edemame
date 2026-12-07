@@ -114,7 +114,7 @@ beforeEach(() => {
     return true;
   });
   contextMock.mockReset();
-  contextMock.mockResolvedValue({ storageMode: 'cloud', firmId: FIRM });
+  contextMock.mockResolvedValue({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
   vi.mocked(checkEdieScope).mockReset();
   vi.mocked(checkEdieScope).mockResolvedValue({ decision: 'allow', outcome: 'answered', via: 'classifier', category: 'product' });
 });

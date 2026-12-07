@@ -24,6 +24,7 @@ export const LEDGER_EVENT_TYPES = [
   'case_closed',
   'client_created',
   'storage_mode_set',
+  'page_viewed',
 ] as const;
 export type LedgerEventType = (typeof LEDGER_EVENT_TYPES)[number];
 
@@ -44,7 +45,26 @@ export const ALLOWED_METADATA: Readonly<Record<LedgerEventType, readonly string[
   case_closed: ['caseId', 'outcome'],
   client_created: [],
   storage_mode_set: ['from', 'to'],
+  page_viewed: ['page'],
 };
+
+/**
+ * `page_viewed.page`: an area of the app, never a URL (a URL can carry a case or client id).
+ * Anything else is dropped by sanitizeMetadata(). Keep in step with src/lib/pageViews.ts.
+ */
+export const TRACKED_PAGES = [
+  'dashboard',
+  'team',
+  'team_members',
+  'clients',
+  'visa_advisor',
+  'cases',
+  'case_details',
+  'templates',
+  'configuration',
+  'settings',
+] as const;
+export type TrackedPage = (typeof TRACKED_PAGES)[number];
 
 /** `app_opened.counts` (local mode): the only nested object allowed, numbers only. */
 export const APP_OPENED_COUNT_KEYS = ['cases_total', 'cases_open', 'clients_total', 'files_total'] as const;
@@ -134,7 +154,8 @@ export function sanitizeMetadata(type: LedgerEventType, metadata: unknown): Reco
   const src = metadata as Record<string, unknown>;
   for (const key of ALLOWED_METADATA[type]) {
     if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
-    const cleaned = type === 'app_opened' && key === 'counts' ? cleanCounts(src[key]) : cleanScalar(src[key]);
+    let cleaned = type === 'app_opened' && key === 'counts' ? cleanCounts(src[key]) : cleanScalar(src[key]);
+    if (type === 'page_viewed' && key === 'page' && !(TRACKED_PAGES as readonly unknown[]).includes(cleaned)) cleaned = undefined;
     if (cleaned !== undefined) out[key] = cleaned;
   }
   return out;
@@ -237,13 +258,18 @@ export interface AccountContext {
   storageMode: StorageMode;
   /** The firm the user is currently acting as. Always null in local mode. */
   firmId: string | null;
+  /**
+   * Settings -> Privacy "Share usage counts" is off (profiles.usage_tracking_opt_out). api/track
+   * drops app events for this user; AI calls are still recorded (limits and billing need them).
+   */
+  trackingOptOut: boolean;
 }
 
 /**
  * Used when the user has no profile row yet (hasn't finished onboarding) or the lookup fails.
  * Local mode, no firm: firm-scoped cloud data can't exist without a profile pointing at a firm.
  */
-export const DEFAULT_ACCOUNT_CONTEXT: AccountContext = { storageMode: 'local', firmId: null };
+export const DEFAULT_ACCOUNT_CONTEXT: AccountContext = { storageMode: 'local', firmId: null, trackingOptOut: false };
 
 const CONTEXT_TTL_MS = 60_000;
 const contextCache = new Map<string, { value: AccountContext; expires: number }>();
@@ -267,19 +293,22 @@ export async function accountContext(userId: string, deps: LedgerDeps = {}): Pro
   try {
     const rest = deps.rest ?? serviceRoleRest;
     const res = await rest(
-      `profiles?user_id=eq.${encodeURIComponent(userId)}&select=storage_mode,current_firm_id&limit=1`,
+      `profiles?user_id=eq.${encodeURIComponent(userId)}&select=*&limit=1`,
     );
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       console.error('ledger: profile lookup failed:', res.status, text.slice(0, 300));
       return { ...DEFAULT_ACCOUNT_CONTEXT };
     }
-    const rows = (await res.json()) as Array<{ storage_mode?: string; current_firm_id?: string | null }>;
+    // select=* rather than naming usage_tracking_opt_out, so this keeps working if that column's
+    // migration (20261209000000) isn't applied yet: the field is just missing and reads as false.
+    const rows = (await res.json()) as Array<{ storage_mode?: string; current_firm_id?: string | null; usage_tracking_opt_out?: boolean | null }>;
     const profile = Array.isArray(rows) ? rows[0] : undefined;
     const storageMode: StorageMode = profile?.storage_mode === 'cloud' ? 'cloud' : 'local';
     const value: AccountContext = {
       storageMode,
       firmId: storageMode === 'cloud' ? profile?.current_firm_id ?? null : null,
+      trackingOptOut: profile?.usage_tracking_opt_out === true,
     };
     contextCache.set(userId, { value, expires: now + CONTEXT_TTL_MS });
     return { ...value };

@@ -45,6 +45,10 @@ const createAdminAccountsHandler = adminAction('accounts');
 const createAdminAccountHandler = adminAction('account');
 const createAdminAiCostsHandler = adminAction('ai-costs');
 const createAdminAlertsHandler = adminAction('alerts');
+const createAdminPeopleHandler = adminAction('people');
+const createAdminFunnelHandler = adminAction('funnel');
+const createAdminActivityHandler = adminAction('activity');
+const createAdminEngagementHandler = adminAction('engagement');
 
 const okJson = (data: unknown) => vi.fn<RestFn>(async () => new Response(JSON.stringify(data), { status: 200 }));
 
@@ -62,6 +66,10 @@ const ENDPOINTS = {
   account: { make: createAdminAccountHandler, query: { kind: 'firm', id: FIRM_ID } },
   'ai-costs': { make: createAdminAiCostsHandler, query: {} },
   alerts: { make: createAdminAlertsHandler, query: {} },
+  people: { make: createAdminPeopleHandler, query: {} },
+  funnel: { make: createAdminFunnelHandler, query: {} },
+  activity: { make: createAdminActivityHandler, query: {} },
+  engagement: { make: createAdminEngagementHandler, query: {} },
 } as const;
 
 describe.each(Object.entries(ENDPOINTS))('GET /api/admin/%s', (_name, { make, query }) => {
@@ -177,6 +185,48 @@ describe('report RPC arguments', () => {
     }
   });
 
+  it('people calls admin_people with no arguments', async () => {
+    const rest = okJson([]);
+    await createAdminPeopleHandler(deps(rest))(req(), mockRes());
+    expect(rest).toHaveBeenCalledWith('rpc/admin_people', { method: 'POST', body: {} });
+  });
+
+  it('funnel takes an optional range and validates it', async () => {
+    const rest = okJson({ steps: [] });
+    await createAdminFunnelHandler(deps(rest))(req(), mockRes());
+    expect(rest).toHaveBeenLastCalledWith('rpc/admin_funnel', { method: 'POST', body: { p_from: null, p_to: null } });
+    await createAdminFunnelHandler(deps(rest))(req({ from: '2026-11-01', to: '2026-11-30' }), mockRes());
+    expect(rest).toHaveBeenLastCalledWith('rpc/admin_funnel', { method: 'POST', body: { p_from: '2026-11-01', p_to: '2026-11-30' } });
+    for (const query of [{ from: 'nope' }, { from: '2026-12-02', to: '2026-12-01' }]) {
+      const r = okJson({});
+      const res = mockRes();
+      await createAdminFunnelHandler(deps(r))(req(query), res);
+      expect(res.statusCode).toBe(400);
+      expect(r).not.toHaveBeenCalled();
+    }
+  });
+
+  it('activity defaults to 50 newest, pages with before, and scopes to an account', async () => {
+    const rest = okJson([]);
+    await createAdminActivityHandler(deps(rest))(req(), mockRes());
+    expect(rest).toHaveBeenLastCalledWith('rpc/admin_activity', { method: 'POST', body: { p_limit: 50, p_before: null, p_kind: null, p_id: null } });
+    await createAdminActivityHandler(deps(rest))(req({ limit: '20', before: '2026-12-06T10:00:00Z', kind: 'firm', id: FIRM_ID }), mockRes());
+    expect(rest).toHaveBeenLastCalledWith('rpc/admin_activity', { method: 'POST', body: { p_limit: 20, p_before: '2026-12-06T10:00:00.000Z', p_kind: 'firm', p_id: FIRM_ID } });
+    for (const query of [{ limit: '0' }, { limit: '500' }, { before: 'later' }, { kind: 'firm' }, { kind: 'team', id: FIRM_ID }]) {
+      const r = okJson({});
+      const res = mockRes();
+      await createAdminActivityHandler(deps(r))(req(query), res);
+      expect(res.statusCode).toBe(400);
+      expect(r).not.toHaveBeenCalled();
+    }
+  });
+
+  it('engagement defaults to the last 30 days', async () => {
+    const rest = okJson({ daily: [] });
+    await createAdminEngagementHandler(deps(rest))(req(), mockRes());
+    expect(rest).toHaveBeenCalledWith('rpc/admin_engagement', { method: 'POST', body: { p_from: '2026-11-08', p_to: '2026-12-07' } });
+  });
+
   it('alerts calls admin_alerts with no arguments', async () => {
     const rest = okJson([]);
     const res = mockRes();
@@ -197,7 +247,7 @@ describe('report RPC arguments', () => {
 describe('accounts CSV export', () => {
   const rows = [
     { account_kind: 'firm', account_id: FIRM_ID, firm_name: 'Smith, Jones & "Co"', storage_mode: 'cloud', members: 3, cases_opened: 2, active_users: 2, ai_calls: 10, ai_failures: 1, ai_cost_usd: 0.25, ai_calls_unpriced: 0, last_active: '2026-12-07T09:00:00+00:00' },
-    { account_kind: 'user', account_id: FIRM_ID, firm_name: null, storage_mode: 'local', members: null, cases_opened: 0, active_users: 1, ai_calls: 0, ai_failures: 0, ai_cost_usd: 0, ai_calls_unpriced: 0, last_active: null },
+    { account_kind: 'user', account_id: FIRM_ID, firm_name: null, holder_name: 'Mei Tanaka', holder_email: 'mei@example.com', storage_mode: 'local', members: null, cases_opened: 0, active_users: 1, ai_calls: 0, ai_failures: 0, ai_cost_usd: 0, ai_calls_unpriced: 0, last_active: null },
   ];
 
   it('returns a CSV attachment with escaped fields', async () => {
@@ -210,7 +260,7 @@ describe('accounts CSV export', () => {
     const lines = (res.body as string).trimEnd().split('\r\n');
     expect(lines[0]).toBe(ACCOUNT_CSV_COLUMNS.join(','));
     expect(lines[1]).toContain('"Smith, Jones & ""Co"""');
-    expect(lines[2]).toBe(`user,${FIRM_ID},,local,,0,1,0,0,0,0,`);
+    expect(lines[2]).toBe(`user,${FIRM_ID},,Mei Tanaka,mei@example.com,local,,0,1,0,0,0,0,`);
   });
 
   it('400s on an unknown format', async () => {

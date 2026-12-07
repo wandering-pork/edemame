@@ -1,20 +1,28 @@
-// Read-only admin console (docs/plans/admin-console.md). Rendered at /admin by App.tsx OUTSIDE
+// Read-only admin console (docs/plans/admin-console.md). Rendered at /admin/* by App.tsx OUTSIDE
 // AuthProvider and the app shell, and linked from nowhere in the app. It never talks to Supabase
 // directly: everything goes through /api/admin/*, which checks the shared-login session cookie
-// (api/_lib/adminAuth.ts) and reads aggregates only (counts, ids, firm names; no client data).
+// (api/_lib/adminAuth.ts). It shows aggregates and account holders (names, emails, firm names),
+// never client or case content.
+//
+// Every screen has its own URL (/admin/people, /admin/accounts/firm/<id>, ...), so a refresh keeps
+// your place, Back works, and a link to an account can be shared with another admin.
 import React, { useCallback, useEffect, useState } from 'react';
-import { AdminApiError, adminApi, type AccountKind } from '../../services/adminApi';
-import { AccountDetailScreen, AccountsScreen, AiCostsScreen, AlertsScreen, OverviewScreen } from './AdminScreens';
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { AdminApiError, adminApi } from '../../services/adminApi';
+import { LogoBrand } from '../../components/LogoBrand';
+import { AccountDetailRoute, AccountsScreen, AiCostsScreen, AlertsScreen } from './AdminScreens';
+import { ActivityScreen, OverviewScreen, PeopleScreen } from './AdminActivityScreens';
+import { AdminSessionContext, focusRing, inputClass } from './adminUi';
 
 type AuthState = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
-type Tab = 'overview' | 'accounts' | 'ai-costs' | 'alerts';
-export interface AccountRef { kind: AccountKind; id: string }
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'ai-costs', label: 'AI costs' },
-  { id: 'alerts', label: 'Alerts' },
+const NAV: { to: string; label: string; end?: boolean }[] = [
+  { to: '/admin', label: 'Overview', end: true },
+  { to: '/admin/people', label: 'People' },
+  { to: '/admin/activity', label: 'Activity' },
+  { to: '/admin/accounts', label: 'Accounts' },
+  { to: '/admin/ai-costs', label: 'AI costs' },
+  { to: '/admin/alerts', label: 'Alerts' },
 ];
 
 /** Keeps the console out of search engines while it's mounted (vercel.json also sends X-Robots-Tag). */
@@ -37,8 +45,6 @@ const AdminConsole: React.FC = () => {
   useNoIndex();
   const [auth, setAuth] = useState<AuthState>('checking');
   const [unavailableMessage, setUnavailableMessage] = useState('');
-  const [tab, setTab] = useState<Tab>('overview');
-  const [account, setAccount] = useState<AccountRef | null>(null);
 
   const check = useCallback(async () => {
     try {
@@ -60,21 +66,19 @@ const AdminConsole: React.FC = () => {
 
   const signOut = async () => {
     try { await adminApi.logout(); } catch { /* the cookie may already be gone */ }
-    setAccount(null);
-    setTab('overview');
     setAuth('signed-out');
   };
 
   if (auth === 'checking') {
-    return <Frame><p className="text-sm text-ink-soft">Checking your session…</p></Frame>;
+    return <Frame><p role="status" className="mt-24 text-center text-sm text-ink-soft">Checking your session…</p></Frame>;
   }
   if (auth === 'unavailable') {
     return (
       <Frame>
-        <div className="mx-auto mt-24 max-w-md rounded-2xl border border-amber-300 bg-amber-50 p-6">
-          <h1 className="font-display text-xl text-ink">Admin console unavailable</h1>
+        <div className="mx-auto mt-24 max-w-md rounded-xl border border-amber-300 bg-amber-50 p-6">
+          <h1 className="font-serif text-xl font-semibold text-ink">The admin console isn&rsquo;t available</h1>
           <p className="mt-2 text-sm text-ink-soft" role="alert">{unavailableMessage}</p>
-          <button type="button" onClick={() => { setAuth('checking'); void check(); }} className="mt-4 rounded-lg bg-edamame-700 px-4 py-2 text-sm font-semibold text-white hover:bg-edamame-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-edamame-700">
+          <button type="button" onClick={() => { setAuth('checking'); void check(); }} className={`mt-4 h-9 rounded-lg bg-ink px-4 text-sm font-semibold text-paper hover:bg-ink/85 ${focusRing}`}>
             Try again
           </button>
         </div>
@@ -86,59 +90,65 @@ const AdminConsole: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-paper text-ink">
-      <header className="flex items-center justify-between border-b border-paper-2 bg-white px-6 py-3">
-        <div className="flex items-center gap-3">
-          <span className="inline-block h-3 w-3 rounded-full bg-edamame-500" aria-hidden="true" />
-          <span className="font-display text-lg">Edamame admin</span>
-          <span className="rounded-full bg-paper-2 px-2 py-0.5 text-xs text-ink-soft">read-only</span>
-        </div>
-        <button type="button" onClick={signOut} className="rounded-lg px-3 py-1.5 text-sm text-ink-soft hover:bg-paper-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-edamame-700">
-          Sign out
-        </button>
-      </header>
-      <div className="flex">
-        <nav aria-label="Admin sections" className="w-48 shrink-0 border-r border-paper-2 bg-white px-3 py-4">
-          <ul className="space-y-1">
-            {TABS.map((t) => {
-              const active = tab === t.id && !account;
-              return (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => { setTab(t.id); setAccount(null); }}
-                    className={`w-full rounded-lg px-3 py-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-edamame-700 ${
-                      active ? 'bg-edamame-50 font-semibold text-edamame-800' : 'text-ink-soft hover:bg-paper hover:text-ink'
-                    }`}
+    <AdminSessionContext.Provider value={{ onSessionExpired }}>
+      <div className="min-h-[100dvh] bg-paper text-ink antialiased md:grid md:grid-cols-[13.5rem_minmax(0,1fr)]">
+        <aside className="border-b border-ink/10 md:sticky md:top-0 md:flex md:h-[100dvh] md:flex-col md:border-b-0 md:border-r">
+          <div className="flex items-center justify-between gap-3 px-5 py-4 md:block md:px-5 md:pb-6 md:pt-6">
+            <div>
+              <LogoBrand size={112} />
+              <p className="mt-1 text-xs font-medium text-ink-soft">Admin, read-only</p>
+            </div>
+            <button type="button" onClick={signOut} className={`rounded-lg px-2 py-1 text-sm text-ink-soft hover:bg-ink/[0.05] hover:text-ink md:hidden ${focusRing}`}>
+              Sign out
+            </button>
+          </div>
+          <nav aria-label="Admin sections" className="overflow-x-auto px-3 pb-3 md:flex-1 md:overflow-visible md:pb-0">
+            <ul className="flex gap-1 md:flex-col">
+              {NAV.map((n) => (
+                <li key={n.to}>
+                  <NavLink
+                    to={n.to}
+                    end={n.end}
+                    className={({ isActive }) =>
+                      `block whitespace-nowrap rounded-lg px-3 py-2 text-sm ${focusRing} ${
+                        isActive ? 'bg-ink/[0.07] font-semibold text-ink' : 'text-ink-soft hover:bg-ink/[0.04] hover:text-ink'
+                      }`
+                    }
                   >
-                    {t.label}
-                  </button>
+                    {n.label}
+                  </NavLink>
                 </li>
-              );
-            })}
-          </ul>
-        </nav>
-        <main className="min-w-0 flex-1 px-8 py-6">
-          {account ? (
-            <AccountDetailScreen account={account} onBack={() => setAccount(null)} onSessionExpired={onSessionExpired} />
-          ) : tab === 'overview' ? (
-            <OverviewScreen onSessionExpired={onSessionExpired} />
-          ) : tab === 'accounts' ? (
-            <AccountsScreen onOpen={setAccount} onSessionExpired={onSessionExpired} />
-          ) : tab === 'ai-costs' ? (
-            <AiCostsScreen onOpen={setAccount} onSessionExpired={onSessionExpired} />
-          ) : (
-            <AlertsScreen onOpen={setAccount} onSessionExpired={onSessionExpired} />
-          )}
+              ))}
+            </ul>
+          </nav>
+          <div className="hidden border-t border-ink/10 px-5 py-4 md:block">
+            <p className="text-xs leading-relaxed text-ink-faint">Shows account holders and usage counts. Never client or case content.</p>
+            <button type="button" onClick={signOut} className={`mt-3 rounded-lg text-sm font-medium text-ink-soft hover:text-ink ${focusRing}`}>
+              Sign out
+            </button>
+          </div>
+        </aside>
+        <main className="min-w-0 px-5 py-8 md:px-10 md:py-10">
+          <div className="mx-auto max-w-[1180px]">
+            <Routes>
+              <Route index element={<OverviewScreen />} />
+              <Route path="people" element={<PeopleScreen />} />
+              <Route path="activity" element={<ActivityScreen />} />
+              <Route path="accounts" element={<AccountsScreen />} />
+              <Route path="accounts/:kind/:id" element={<AccountDetailRoute />} />
+              <Route path="ai-costs" element={<AiCostsScreen />} />
+              <Route path="alerts" element={<AlertsScreen />} />
+              <Route path="*" element={<Navigate to="/admin" replace />} />
+            </Routes>
+          </div>
         </main>
       </div>
-    </div>
+    </AdminSessionContext.Provider>
   );
 };
 
 const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="min-h-screen bg-paper px-6 py-10 text-ink">{children}</div>
+  <div className="min-h-[100dvh] bg-paper px-6 py-10 text-ink antialiased">{children}</div>
 );
 
 const LoginForm: React.FC<{ onSignedIn: () => void }> = ({ onSignedIn }) => {
@@ -156,27 +166,27 @@ const LoginForm: React.FC<{ onSignedIn: () => void }> = ({ onSignedIn }) => {
       setPassword('');
       onSignedIn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      setError(err instanceof Error ? err.message : "Couldn't sign in.");
     } finally {
       setBusy(false);
     }
   };
 
-  const inputClass = 'mt-1 w-full rounded-lg border border-paper-2 bg-white px-3 py-2 text-sm text-ink focus:border-edamame-500 focus:outline-none focus:ring-2 focus:ring-edamame-200';
-
   return (
-    <form onSubmit={submit} className="mx-auto mt-24 max-w-sm rounded-2xl border border-paper-2 bg-white p-8 shadow-sm">
-      <div className="flex items-center gap-2">
-        <span className="inline-block h-3 w-3 rounded-full bg-edamame-500" aria-hidden="true" />
-        <h1 className="font-display text-xl">Edamame admin</h1>
+    <form onSubmit={submit} className="mx-auto mt-20 max-w-sm rounded-xl border border-ink/10 bg-white p-8" aria-describedby={error ? 'admin-login-error' : undefined}>
+      <LogoBrand size={120} />
+      <h1 className="mt-6 font-serif text-2xl font-semibold tracking-tight text-ink">Admin console</h1>
+      <p className="mt-1 text-sm text-ink-soft">For the Edamame team. Read-only.</p>
+      <div className="mt-6 grid gap-2">
+        <label className="text-sm font-medium text-ink" htmlFor="admin-username">Username</label>
+        <input id="admin-username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={`${inputClass} w-full`} required />
       </div>
-      <p className="mt-1 text-sm text-ink-soft">Staff only.</p>
-      <label className="mt-6 block text-sm font-medium" htmlFor="admin-username">Username</label>
-      <input id="admin-username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={inputClass} required />
-      <label className="mt-4 block text-sm font-medium" htmlFor="admin-password">Password</label>
-      <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} required />
-      {error && <p className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
-      <button type="submit" disabled={busy} className="mt-6 w-full rounded-lg bg-edamame-700 px-4 py-2 text-sm font-semibold text-white hover:bg-edamame-800 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-edamame-700">
+      <div className="mt-4 grid gap-2">
+        <label className="text-sm font-medium text-ink" htmlFor="admin-password">Password</label>
+        <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${inputClass} w-full`} required />
+      </div>
+      {error && <p id="admin-login-error" className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
+      <button type="submit" disabled={busy} className={`mt-6 h-10 w-full rounded-lg bg-ink text-sm font-semibold text-paper hover:bg-ink/85 active:scale-[0.99] disabled:opacity-60 ${focusRing}`}>
         {busy ? 'Signing in…' : 'Sign in'}
       </button>
     </form>

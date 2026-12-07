@@ -13,7 +13,9 @@
 //   usage tracking must never break the app.
 import { supabase } from '@/lib/supabaseClient';
 
-export type TrackEventType = 'app_opened' | 'case_opened' | 'case_closed' | 'client_created' | 'storage_mode_set';
+import type { TrackedPage } from '@/lib/pageViews';
+
+export type TrackEventType = 'app_opened' | 'case_opened' | 'case_closed' | 'client_created' | 'storage_mode_set' | 'page_viewed';
 export type TrackMetadata = Record<string, string | number | boolean | Record<string, number> | null | undefined>;
 
 export interface AppOpenedCounts {
@@ -41,9 +43,27 @@ let queue: QueuedEvent[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let cachedToken: string | null = null;
 let pagehideInstalled = false;
+let optedOut = false;
+let lastPage: TrackedPage | null = null;
 
 export function isUsageTrackingEnabled(): boolean {
-  return import.meta.env.VITE_USAGE_TRACKING_ENABLED === 'true';
+  return import.meta.env.VITE_USAGE_TRACKING_ENABLED === 'true' && !optedOut;
+}
+
+/**
+ * Settings -> Privacy "Share usage counts" (profiles.usage_tracking_opt_out). While opted out,
+ * nothing is queued or sent, and anything already queued is dropped. api/track enforces the same
+ * thing server-side, so this is only about not sending what the server would discard.
+ */
+export function setUsageTrackingOptOut(value: boolean): void {
+  optedOut = value;
+  if (value) {
+    queue = [];
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
 }
 
 function newEventId(): string {
@@ -187,12 +207,28 @@ export function trackAppOpened(userId: string, counts?: AppOpenedCounts): void {
   }
 }
 
+/**
+ * Sends `page_viewed` for an app area (see lib/pageViews.ts), skipping a repeat of the page that
+ * was just sent (a re-render or a same-page navigation isn't a new visit).
+ */
+export function trackPageView(page: TrackedPage | null): void {
+  try {
+    if (!page || page === lastPage) return;
+    lastPage = page;
+    track('page_viewed', { page });
+  } catch {
+    // never surface
+  }
+}
+
 /** Test hook: resets module state. */
 export function __resetUsageTrackingForTests(): void {
   if (timer) clearTimeout(timer);
   timer = null;
   queue = [];
   cachedToken = null;
+  optedOut = false;
+  lastPage = null;
   if (pagehideInstalled && typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
   pagehideInstalled = false;
 }

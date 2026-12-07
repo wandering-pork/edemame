@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   vi.mocked(verifySupabaseUser).mockResolvedValue({ userId: USER, accessToken: 't', email: null, fullName: null });
-  vi.mocked(accountContext).mockResolvedValue({ storageMode: 'cloud', firmId: FIRM });
+  vi.mocked(accountContext).mockResolvedValue({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
   vi.mocked(recordEvent).mockClear();
 });
 afterEach(() => {
@@ -46,6 +46,23 @@ afterEach(() => {
 });
 
 describe('api/track', () => {
+  it('records nothing for a person who turned usage counts off', async () => {
+    vi.mocked(accountContext).mockResolvedValue({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: true });
+    const res = await call({ events: [evt()] });
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toEqual({ accepted: 0, optedOut: true });
+    expect(recordEvent).not.toHaveBeenCalled();
+  });
+
+  it('records a page view for a known page and drops an unknown one', async () => {
+    const res = await call({ events: [
+      evt({ event_id: 'p1', type: 'page_viewed', metadata: { page: 'templates' } }),
+      evt({ event_id: 'p2', type: 'page_viewed', metadata: { page: '/cases/secret-client-name' } }),
+    ] });
+    expect(res.body).toEqual({ accepted: 1 });
+    expect(recorded().map(e => e.metadata)).toEqual([{ page: 'templates' }]);
+  });
+
   it('rejects non-POST with 405', async () => {
     const res = await call({ events: [] }, 'GET');
     expect(res.statusCode).toBe(405);
@@ -136,7 +153,7 @@ describe('api/track', () => {
     expect(recorded()[0].metadata).toEqual({});
 
     vi.mocked(recordEvent).mockClear();
-    vi.mocked(accountContext).mockResolvedValue({ storageMode: 'local', firmId: null });
+    vi.mocked(accountContext).mockResolvedValue({ storageMode: 'local', firmId: null, trackingOptOut: false });
     await call({ events: [evt({ type: 'app_opened', metadata: { counts } })] });
     expect(recorded()[0].metadata).toEqual({ counts });
     expect(recorded()[0].storageMode).toBe('local');

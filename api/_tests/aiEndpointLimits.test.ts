@@ -11,7 +11,7 @@ vi.hoisted(() => {
 vi.mock('../_lib/auth', () => ({ verifySupabaseUser: vi.fn() }));
 vi.mock('../_lib/ledger', async importOriginal => {
   const actual = await importOriginal<typeof import('../_lib/ledger')>();
-  return { ...actual, accountContext: vi.fn(async () => ({ storageMode: 'cloud', firmId: null })), recordEvent: vi.fn(async () => true) };
+  return { ...actual, accountContext: vi.fn(async () => ({ storageMode: 'cloud', firmId: null, trackingOptOut: false })), recordEvent: vi.fn(async () => true) };
 });
 vi.mock('../_lib/ai', async importOriginal => {
   const actual = await importOriginal<typeof import('../_lib/ai')>();

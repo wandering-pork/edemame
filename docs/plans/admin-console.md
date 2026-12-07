@@ -5,7 +5,9 @@ and Phase C of `docs/plans/usage-tracking-and-ai-costs.md`. Depends on the usage
 (#103 ledger + snapshots + reporting views, #105 `ai_turns`): the console only reads what those record.
 
 **Goal.** One place for Edamame's owners to see accounts, usage and AI cost. It **never shows a firm's
-client or case data**, emails or personal names: counts, ids, money, token numbers and firm names only.
+client or case data**. Since step 2 it does show **account holders** (the names and emails of people with
+an Edamame account, and firm names), because "who signed up and who's active" is the point; the privacy
+policy (`/privacy`, "Usage records") says so.
 
 ## What was built (step 1, simplified)
 
@@ -15,7 +17,7 @@ table, no separate deployment.**
 
 | Piece | Where |
 |---|---|
-| Screen | `/admin` in the same SPA (`src/pages/admin/AdminConsole.tsx`, `AdminScreens.tsx`), lazy-loaded, rendered by `App.tsx` **outside** `AuthProvider`/`ProtectedRoute`/the app shell. Linked from nowhere. |
+| Screen | `/admin/*` in the same SPA (`src/pages/admin/AdminConsole.tsx`, `AdminActivityScreens.tsx`, `AdminScreens.tsx`, `adminUi.tsx`), lazy-loaded, rendered by `App.tsx` **outside** `AuthProvider`/`ProtectedRoute`/the app shell. Linked from nowhere. |
 | Routing | One Vercel function, `api/admin.ts`, serves every `/api/admin/*` URL (Hobby plan: 12 functions max). `api/_lib/admin/router.ts` reads the action (`req.query.action`, else the `req.url` path segment) and dispatches; unknown action → 404. |
 | Sign-in | `api/_lib/adminAuth.ts` + `api/_lib/admin/login.ts` / `logout.ts` / `me.ts` |
 | Reports | `api/_lib/admin/overview.ts`, `accounts.ts` (+ `?format=csv`), `account.ts`, `aiCosts.ts` (`/api/admin/ai-costs`), `alerts.ts`, shared plumbing in `api/_lib/adminReports.ts` |
@@ -80,6 +82,46 @@ Local-mode figures are labelled "self-reported" throughout.
 
 These are acceptable while the console is read-only and the data is aggregate usage. They are not once it
 can change plans, grant credits or suspend accounts: do "Later" first.
+
+## Step 2: activity and a redesign (9 Dec 2026)
+
+Asked for after testing step 1: "more activity tracking", and a UX review with the design skills
+(interface-design for the brief).
+
+**New data** (`supabase/migrations/20261209000000_admin_activity_and_privacy.sql`, applied 9 Dec 2026):
+
+| Function | What it answers |
+|---|---|
+| `admin_people()` | Every account holder: email, name, signed up, confirmed, invited, last sign-in, storage, firm and role, setup facts (client, case, AI), events/AI uses/active days in 30 days, opted out. |
+| `admin_funnel(from, to)` | How far people got: signed up → confirmed → chose storage → added a client → opened a case → used AI → came back another day, plus the Local/Cloud split. |
+| `admin_activity(limit, before, kind, id)` | The event feed, newest first, keyset-paged, optionally one account. Event type, feature, page, ok, cost; never metadata beyond `page`. |
+| `admin_engagement(from, to)` | Daily active people and events, areas opened (`page_viewed`), AI features used, work done. |
+| `admin_accounts` / `admin_account_detail` | Replaced: holder name/email; solo accounts exist from sign-up (not first event); detail lists the account's people. |
+
+`_admin_user_facts()` backs People and the funnel. It also reads the older `usage_events` table and
+checks `clients`/`cases` for existence by `user_id`, so the funnel isn't empty before the ledger fills.
+Supabase's auth audit log is empty on this project, so there's no sign-in history, only
+`last_sign_in_at`.
+
+**New event:** `page_viewed` with `page` from a fixed list (`TRACKED_PAGES`; a case is `case_details`,
+never its id), sent on each route change. People who switch off "Share usage counts" (Settings →
+Privacy) send nothing; see `docs/plans/privacy-notice.md`.
+
+**Design brief** (interface-design):
+- Who: Edamame's founders and BAs, a few times a week. Questions: who signed up, who's active, where
+  people get stuck, is AI spend sane.
+- Feel: a calm practice register, matching the app (paper, ink, edamame green; Fraunces only for page
+  titles and the one focal figure per screen; Archivo with tabular figures; mono only for ids).
+- Signature: the **setup path**, drawn like a case's stage path. On Overview it's the funnel; in People
+  each person carries six small markers.
+- Rejected defaults: eight equal stat tiles, uppercase tracked labels, monospace numbers, a card around
+  everything, hover-only charts. Every chart has axis labels and a screen-reader table.
+- Real URLs per screen (`/admin/people`, `/admin/accounts/firm/<id>`...), so refresh and Back work.
+
+**Screens:** Overview (active people, signed up, cases, AI spend; the setup path; latest activity),
+People (search, segments: everyone / active / no case yet / email not confirmed), Activity (7/30/90
+days; areas opened, AI features, work done, paged feed), Accounts (holder name/email, search by email),
+Account detail (people, recent activity, AI by feature, what the firm holds, months), AI costs, Alerts.
 
 ## Later, before paid plans
 

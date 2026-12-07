@@ -8,8 +8,10 @@ import {
   RETRY_DELAY_MS,
   __resetUsageTrackingForTests,
   flushUsageEvents,
+  setUsageTrackingOptOut,
   track,
   trackAppOpened,
+  trackPageView,
 } from './usageTracking';
 
 const fetchMock = vi.fn();
@@ -118,5 +120,30 @@ describe('usageTracking', () => {
     await flushUsageEvents();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentBodies()[0].events[0].metadata).toEqual({ from: 'local', to: 'cloud' });
+  });
+
+  it('records a page view once per change of page', async () => {
+    trackPageView('dashboard');
+    trackPageView('dashboard');
+    trackPageView('clients');
+    trackPageView(null);
+    trackPageView('dashboard');
+    await vi.advanceTimersByTimeAsync(FLUSH_DELAY_MS);
+    const { events } = sentBodies()[0];
+    expect(events.map((e: { metadata?: { page?: string } }) => e.metadata?.page)).toEqual(['dashboard', 'clients', 'dashboard']);
+    expect(events.every((e: { type: string }) => e.type === 'page_viewed')).toBe(true);
+  });
+
+  it('sends nothing once the person turns usage counts off, and drops what was queued', async () => {
+    track('client_created');
+    setUsageTrackingOptOut(true);
+    track('client_created');
+    trackPageView('settings');
+    await vi.advanceTimersByTimeAsync(FLUSH_DELAY_MS * 2);
+    expect(fetchMock).not.toHaveBeenCalled();
+    setUsageTrackingOptOut(false);
+    track('client_created');
+    await vi.advanceTimersByTimeAsync(FLUSH_DELAY_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

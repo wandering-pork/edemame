@@ -52,7 +52,7 @@ describe('sanitizeMetadata', () => {
 
 describe('buildLedgerRow', () => {
   it('rejects an unknown type', () => {
-    expect(buildLedgerRow({ type: 'page_viewed', userId: USER, storageMode: 'cloud' })).toBeNull();
+    expect(buildLedgerRow({ type: 'tab_switched', userId: USER, storageMode: 'cloud' })).toBeNull();
   });
 
   it('generates an event_id when missing and keeps a given one', () => {
@@ -118,8 +118,8 @@ describe('accountContext', () => {
   it('reads storage mode and firm, and caches per user', async () => {
     const rest = vi.fn<RestFn>(async () =>
       new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM }]), { status: 200 }));
-    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM });
-    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM });
+    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
+    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
     expect(rest).toHaveBeenCalledTimes(1);
   });
 
@@ -131,7 +131,7 @@ describe('accountContext', () => {
   it('ignores a firm id in local mode', async () => {
     const rest = vi.fn<RestFn>(async () =>
       new Response(JSON.stringify([{ storage_mode: 'local', current_firm_id: FIRM }]), { status: 200 }));
-    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'local', firmId: null });
+    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'local', firmId: null, trackingOptOut: false });
   });
 
   it('never throws, and does not cache a failed lookup', async () => {
@@ -139,6 +139,6 @@ describe('accountContext', () => {
     expect(await accountContext(USER, { rest: throwing })).toEqual(DEFAULT_ACCOUNT_CONTEXT);
     const rest = vi.fn<RestFn>(async () =>
       new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM }]), { status: 200 }));
-    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM });
+    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
   });
 });

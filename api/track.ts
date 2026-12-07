@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
-import { accountContext, recordEvent, type LedgerEventInput } from "./_lib/ledger";
+import { accountContext, recordEvent, TRACKED_PAGES, type LedgerEventInput } from "./_lib/ledger";
+
+const TRACKED_PAGES_SET = new Set<string>(TRACKED_PAGES);
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -37,6 +39,13 @@ interface VercelResponse extends ServerResponse {
 // it to one per user per day whatever the client does. The two shapes can't collide with each
 // other (a user id never starts with "app_opened:").
 //
+// Opt-out: a user who switched off Settings -> Privacy "Share usage counts"
+// (profiles.usage_tracking_opt_out, read by accountContext()) gets a 202 with accepted: 0 and
+// nothing is recorded. The browser also stops sending, but the server is the one that's trusted.
+//
+// page_viewed: `metadata.page` must be one of the ledger's TRACKED_PAGES (an app area, never a
+// URL); anything else is stripped, and a page_viewed with no valid page is dropped.
+//
 // Too many events: a batch over MAX_EVENTS is rejected with 400 (nothing recorded) rather than
 // truncated — the client always chunks to MAX_EVENTS, so an oversized batch is a bug or abuse, and
 // silently keeping the first 20 would hide that.
@@ -48,6 +57,7 @@ export const TRACKABLE_TYPES = [
   "case_closed",
   "client_created",
   "storage_mode_set",
+  "page_viewed",
 ] as const;
 type TrackableType = (typeof TRACKABLE_TYPES)[number];
 
@@ -96,6 +106,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const { userId } = auth;
     const context = await accountContext(userId);
+    if (context.trackingOptOut) {
+      return res.status(202).json({ accepted: 0, optedOut: true });
+    }
     const now = Date.now();
 
     const toRecord: LedgerEventInput[] = [];
@@ -117,6 +130,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         raw.metadata && typeof raw.metadata === "object" && !Array.isArray(raw.metadata) ? { ...raw.metadata } : {};
       if (type === "app_opened" && context.storageMode !== "local") {
         delete metadata.counts;
+      }
+      if (type === "page_viewed" && !(TRACKED_PAGES_SET as Set<unknown>).has(metadata.page)) {
+        continue;
       }
 
       toRecord.push({

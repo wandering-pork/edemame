@@ -15,7 +15,9 @@ import { Clients } from './pages/Clients';
 import { VisaAdvisor } from './pages/VisaAdvisor';
 import { openCaseFromAdvisor, OpenCaseParams, OpenCaseOutcome } from './lib/openCaseFromAdvisor';
 import { generateTasksFromCase } from './services/geminiService';
-import { flushUsageEvents, track, trackAppOpened } from './services/usageTracking';
+import { flushUsageEvents, setUsageTrackingOptOut, track, trackAppOpened, trackPageView } from './services/usageTracking';
+import { pageForPath } from './lib/pageViews';
+import { PrivacyNoticeBanner } from './components/PrivacyNoticeBanner';
 import { Templates } from './pages/Templates';
 import Configuration from './pages/Configuration';
 import { Settings } from './pages/Settings';
@@ -78,6 +80,15 @@ const AppShell: React.FC = () => {
   const { firm, teamMembers: firmTeamMembers, lostAccessNotice, dismissLostAccessNotice } = useFirm();
   // Safe: AppShell is only ever rendered inside ProtectedRoute, once a profile exists.
   const currentUserId = user!.id;
+
+  // Usage tracking (no-op unless VITE_USAGE_TRACKING_ENABLED): honour Settings -> Privacy's
+  // "Share usage counts" switch, then record which app area each navigation lands on (the area
+  // only, never the URL: see lib/pageViews.ts). Opt-out is applied first so a page view on load
+  // isn't queued for someone who switched it off.
+  const location = useLocation();
+  const trackingOptOut = profile?.usageTrackingOptOut ?? false;
+  useEffect(() => { setUsageTrackingOptOut(trackingOptOut); }, [trackingOptOut]);
+  useEffect(() => { trackPageView(pageForPath(location.pathname)); }, [location.pathname, trackingOptOut]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -967,6 +978,7 @@ const AppShell: React.FC = () => {
             onMoveTaskDate={handleMoveTaskDate}
           />
           <PendingInvitationsBanner />
+          <PrivacyNoticeBanner />
           {lostAccessNotice && (
             <div className="mx-4 mt-4 flex items-start justify-between gap-3 rounded-xl border border-ink/15 bg-paper-2 px-4 py-3 text-sm text-ink-soft dark:border-plate-ink/20 dark:bg-plate-card dark:text-plate-ink-soft">
               <span>{lostAccessNotice}</span>
@@ -1411,6 +1423,8 @@ const AppRoutes: React.FC = () => {
           around by the "signed-in users get sent to /dashboard" rule above or the
           onboarding/firm gates further down the tree before the form ever shows. */}
       <Route path="/reset-password" element={<ResetPassword />} />
+      {/* Public privacy policy (docs/plans/privacy-notice.md): readable signed in or out. */}
+      <Route path="/privacy" element={<React.Suspense fallback={null}><Privacy /></React.Suspense>} />
       <Route element={<ProtectedRoute />}>
         {/* Accepting a firm invite needs a session but not a resolved profile/firm — see pages/InviteAccept.tsx. ProtectedRoute already redirects a signed-out visitor to /login and back here (location.state.from), via LandingPage's own sign-in flow. */}
         <Route path="/invite/:token" element={
@@ -1439,6 +1453,7 @@ const AppRoutes: React.FC = () => {
 // the customer's Supabase session, and is linked from nowhere in the app. Lazy-loaded so it adds
 // nothing to the customer bundle.
 const AdminConsole = React.lazy(() => import('./pages/admin/AdminConsole'));
+const Privacy = React.lazy(() => import('./pages/Privacy'));
 
 const App: React.FC = () => {
   return (

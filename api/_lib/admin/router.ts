@@ -4,6 +4,7 @@
 //
 //   POST /api/admin/login | logout            (no session needed)
 //   GET  /api/admin/me | overview | accounts | account | ai-costs | alerts
+//            | people | funnel | activity | engagement
 //                                              (each runs requireAdmin() first)
 //
 // Methods, auth checks, status codes, headers and the CSV export all live in
@@ -13,12 +14,16 @@ import type { AdminReportDeps } from "../adminReports";
 import { readRouteParam } from "../routeParam";
 import { createAdminAccountHandler } from "./account";
 import { createAdminAccountsHandler } from "./accounts";
+import { createAdminActivityHandler } from "./activity";
 import { createAdminAiCostsHandler } from "./aiCosts";
 import { createAdminAlertsHandler } from "./alerts";
+import { createAdminEngagementHandler } from "./engagement";
+import { createAdminFunnelHandler } from "./funnel";
 import { createAdminLoginHandler, type AdminLoginDeps } from "./login";
 import { adminLogoutHandler } from "./logout";
 import { createAdminMeHandler } from "./me";
 import { createAdminOverviewHandler } from "./overview";
+import { createAdminPeopleHandler } from "./people";
 
 export const ADMIN_PREFIX = "/api/admin/";
 
@@ -41,6 +46,10 @@ export function createAdminRouter(deps: AdminRouterDeps = {}) {
     ["account", createAdminAccountHandler(deps)],
     ["ai-costs", createAdminAiCostsHandler(deps)],
     ["alerts", createAdminAlertsHandler(deps)],
+    ["people", createAdminPeopleHandler(deps)],
+    ["funnel", createAdminFunnelHandler(deps)],
+    ["activity", createAdminActivityHandler(deps)],
+    ["engagement", createAdminEngagementHandler(deps)],
   ]);
 
   return async function handler(req: AdminRequest, res: AdminResponse) {
