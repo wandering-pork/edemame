@@ -12,6 +12,10 @@
     {
       "path": "/api/keepalive",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/usage-snapshot",
+      "schedule": "0 17 * * *"
     }
   ],
   "rewrites": [
