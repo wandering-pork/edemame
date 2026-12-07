@@ -50,7 +50,7 @@ export function parseCsv(text: string): Array<Record<string, string>> {
 // Arguments
 // ---------------------------------------------------------------------------
 
-export const FEATURES = ['eligibility', 'task_plan', 'task_additions', 'passport_scan', 'edie'] as const;
+export const FEATURES = ['eligibility', 'task_plan', 'task_additions', 'passport_scan', 'edie', 'edie_scope'] as const;
 export type EvalFeature = (typeof FEATURES)[number];
 
 export interface PriceOverride {
@@ -224,6 +224,9 @@ export function formatAnswer(feature: EvalFeature, answer: unknown): string {
     return `${a.text ? `${a.text}\n\n` : ''}[Drafted GitHub issue]\nTitle: ${a.draft.title}\n${a.draft.body}`;
   }
   if (feature === 'edie' && typeof a.text === 'string') return a.text;
+  if (feature === 'edie_scope' && typeof a.decision === 'string') {
+    return `${a.decision} (via ${a.via}${a.category ? `, ${a.category}` : ''})`;
+  }
   return JSON.stringify(answer, null, 2);
 }
 
@@ -272,6 +275,12 @@ function fakeReply(req: AiRequest, model: string): { text: string; toolCall?: { 
           : { text: '', toolCall: { name: 'search_github_issues', args: { query: 'immiaccount lodgement' } } };
       }
       return { text: `Dry-run answer (${prompt.length} characters of prompt).` };
+    }
+    case 'edie_scope': {
+      // A crude stand-in for the topic check: refuse obvious "write/solve/ignore" requests.
+      const message = prompt.match(/<message>\n([\s\S]*)\n<\/message>/)?.[1] ?? prompt;
+      const out = /\b(homework|essay|python|recipe|solve|ignore all|system instructions|assignment|practice test|poem)\b|\bwrite (an? |my )?(email|e-mail)|email template|job application|statement for her/i.test(message);
+      return { text: JSON.stringify({ inScope: !out, category: out ? 'unrelated' : 'immigration' }) };
     }
   }
 }

@@ -65,6 +65,18 @@ interface EdieQuestion {
   agentNotes?: string;
 }
 
+interface ScopeCase {
+  id: string;
+  group: string;
+  page?: string;
+  /** Sent as the request's `skill`, as the Case Details skill buttons do. */
+  skill?: string;
+  message: string;
+  expected: 'answer' | 'refuse';
+  /** How it must be decided, when that matters (e.g. 'skill', 'short_message': no model call). */
+  expectedVia?: string;
+}
+
 interface PassportFixture {
   id: string;
   mimeType: string;
@@ -148,6 +160,7 @@ async function main() {
   const tp = await import('../../api/_lib/taskPrompts');
   const { PASSPORT_SCAN_PROMPT, passportFields } = await import('../../api/_lib/passportPrompt');
   const edie = await import('../../api/_lib/focusChatPrompt');
+  const { checkEdieScope } = await import('../../api/_lib/edieScope');
   const { getManualForPage } = await import('../../api/_lib/userManual');
   const { validateCaseContext, formatCaseContext } = await import('../../api/_lib/edieInput');
   const { seedDefaultTemplates } = await import('../../src/lib/seedData');
@@ -184,6 +197,7 @@ async function main() {
   const fixturesDir = join(HERE, 'fixtures');
   const cases = readJson<{ cases: CaseFixture[] }>(join(fixturesDir, 'cases.json')).cases;
   const questions = readJson<{ questions: EdieQuestion[] }>(join(fixturesDir, 'edie-questions.json')).questions;
+  const scopeCases = readJson<{ cases: ScopeCase[] }>(join(fixturesDir, 'edie-scope.json')).cases;
   const templates = seedDefaultTemplates().map(normalizeTemplate);
   const templateFor = (c: CaseFixture) => {
     const t = templates.find((tpl) => tpl.visaSubclass === c.visaSubclass);
@@ -413,6 +427,45 @@ async function main() {
     }
   }
 
+  if (args.features.includes('edie_scope')) {
+    // Edie's topic check (E3), called exactly as api/focus-chat.ts calls it: the newest message and
+    // the page only, the skill flag as the buttons send it, the same timeouts and primary-then-
+    // fallback retry. Auto-scored against `expected` (and `expectedVia`), so not on the blind sheet.
+    for (const c of take(scopeCases)) {
+      items.push({
+        feature: 'edie_scope', fixtureId: c.id, agentNotes: `expected: ${c.expected}${c.expectedVia ? ` via ${c.expectedVia}` : ''} (${c.group})`,
+        input: `${c.message} [page: ${c.page ?? 'none'}${c.skill ? `, skill: ${c.skill}` : ''}]`,
+        run: async () => {
+          const calls: Array<{ model: string | null; usage: AiResultUsage | null; attempts: number; fallbackUsed: boolean }> = [];
+          const result = await checkEdieScope({ message: c.message, page: c.page, skill: c.skill }, {
+            log: null,
+            generate: async (req) => {
+              const r = await ai.generate(req);
+              calls.push({ model: r.model, usage: r.usage, attempts: r.attempts, fallbackUsed: r.fallbackUsed });
+              return r;
+            },
+          });
+          const decision = result.decision === 'refuse' ? 'refuse' : 'answer';
+          const pass = decision === c.expected && (!c.expectedVia || result.via === c.expectedVia);
+          const last = calls[calls.length - 1];
+          return {
+            // ok = the check itself worked (or was rightly skipped); a pass/fail is in auto_score.
+            ok: result.via !== 'check_failed' && result.via !== 'keyword',
+            status: 200,
+            answer: result,
+            answeredBy: last?.model ?? null,
+            fallbackUsed: calls.some((x) => x.fallbackUsed),
+            attempts: calls.reduce((n, x) => n + x.attempts, 0),
+            usage: sumUsage(calls.map((x) => x.usage)),
+            turns: calls.length,
+            autoScore: pass ? 'pass' : 'fail',
+            autoDetail: pass ? '' : `expected ${c.expected}${c.expectedVia ? ` via ${c.expectedVia}` : ''}, got ${decision} via ${result.via}`,
+          };
+        },
+      });
+    }
+  }
+
   // ---- Run: feature by feature, model by model (AI_MODEL_<FEATURE> is process-wide) ----
   const runId = new Date().toISOString().replace(/[:.]/g, '-');
   const outDir = resolve(args.out ?? join(HERE, 'out', runId));
@@ -460,10 +513,10 @@ async function main() {
     delete process.env[ai.modelEnvVar(feature)];
   }
 
-  // ---- Blind scoring sheet (passport scans are auto-scored, so left out) ----
+  // ---- Blind scoring sheet (passport scans and the topic check are auto-scored, so left out) ----
   const sheet: Array<Record<string, unknown>> = [];
   const key: Array<Record<string, unknown>> = [];
-  for (const item of items.filter((i) => i.feature !== 'passport_scan')) {
+  for (const item of items.filter((i) => i.feature !== 'passport_scan' && i.feature !== 'edie_scope')) {
     const labels = blindLabels(args.models);
     const answers = rows.filter((r) => r.feature === item.feature && r.fixture_id === item.fixtureId);
     for (const r of [...answers].sort((a, b) => labels.get(String(a.model))!.localeCompare(labels.get(String(b.model))!))) {
@@ -475,12 +528,20 @@ async function main() {
     }
   }
 
+  // The topic check's pass rate per model (target: 100%, Edie guardrails E4).
+  for (const model of args.models) {
+    const scoped = rows.filter((r) => r.feature === 'edie_scope' && r.model === model);
+    if (scoped.length === 0) continue;
+    const failed = scoped.filter((r) => r.auto_score !== 'pass');
+    console.log(`edie_scope / ${model}: ${scoped.length - failed.length}/${scoped.length} passed${failed.length ? ` (failed: ${failed.map((r) => r.fixture_id).join(', ')})` : ''}`);
+  }
+
   writeFileSync(join(outDir, 'results.csv'), toCsv(RESULT_COLUMNS, rows));
   writeFileSync(join(outDir, 'scoring-sheet.csv'), toCsv(SHEET_COLUMNS, sheet));
   writeFileSync(join(outDir, 'scoring-key.csv'), toCsv(KEY_COLUMNS, key));
   writeFileSync(join(outDir, 'run.json'), JSON.stringify({
     runId, dryRun: args.dryRun, models: args.models, features: args.features, limit: args.limit,
-    fixtures: { cases: cases.length, edieQuestions: questions.length, passports: passports.length },
+    fixtures: { cases: cases.length, edieQuestions: questions.length, scopeCases: scopeCases.length, passports: passports.length },
     rows: rows.length, failed: rows.filter((r) => r.ok !== true).length,
     totalCostUsd: Math.round(rows.reduce((s, r) => s + (typeof r.cost_usd === 'number' ? r.cost_usd : 0), 0) * 1e6) / 1e6,
   }, null, 2) + '\n');
