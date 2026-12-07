@@ -1,9 +1,12 @@
 // One `ai_call` ledger event per AI request (Usage tracking U.3,
-// docs/plans/usage-tracking-and-ai-costs.md), shared by every api/ endpoint that calls Gemini.
+// docs/plans/usage-tracking-and-ai-costs.md), shared by every api/ endpoint that calls an AI model.
 //
-// Usage: create a tracker once the caller is verified, tell it about each Gemini call it makes
-// (`addCall`) and each `usageMetadata` it sees (`setUsage`), then `await tracker.finish(ok)` once
-// the outcome is known and BEFORE the HTTP response is ended.
+// Usage: endpoints don't feed this by hand any more. The shared AI layer (api/_lib/ai/) records
+// each call (`addCall`) and its token usage (`setUsage`) on the tracker passed in a request's
+// `log`, or creates and finishes one itself when `log` is just `{ userId }`. An endpoint that owns
+// the tracker (so `ok` can mean "a usable answer", or so a multi-turn loop is one event) creates it
+// with `trackAiCall()` and must `await tracker.finish(ok)` once the outcome is known and BEFORE the
+// HTTP response is ended.
 //
 // Why await before the response ends: Vercel may freeze a function as soon as its response has
 // been sent, so a write started afterwards can be lost (there's no `waitUntil` here: the root api/
@@ -33,7 +36,14 @@ export interface AiCallFinishOptions {
   aborted?: boolean;
 }
 
-/** One Gemini call (one `callGemini`/`streamGemini` result) within the request. */
+/** Which model answered one call, how many HTTP requests it took, and whether it was the fallback. */
+export interface AiCallInfo {
+  model: string | null;
+  attempts: number;
+  fallbackUsed: boolean;
+}
+
+/** One AI call (one `generate`/`stream` result) within the request. */
 interface CallRecord {
   model: string | null;
   attempts: number;
@@ -43,16 +53,18 @@ interface CallRecord {
 
 export interface AiCallTracker {
   /**
-   * Records one Gemini call from its `Response` (model and attempt count come from gemini.ts's
-   * `x-edamame-*` headers). Call once per `callGemini`/`streamGemini`, success or failure.
+   * Records one call, success or failure: either its call info, or a raw `callGemini`/
+   * `streamGemini` `Response` (model and attempt count then come from gemini.ts's `x-edamame-*`
+   * headers).
    */
-  addCall(response: Response | null | undefined): void;
+  addCall(call: AiCallInfo | Response | null | undefined): void;
   /**
-   * Sets the token usage of the most recent call. Replaces rather than adds, since Gemini repeats
-   * a running `usageMetadata` on stream chunks; it's summed across calls in `finish()`.
+   * Sets the token usage of the most recent call: an `AiUsage`, or a raw Gemini `usageMetadata`.
+   * Replaces rather than adds, since a stream repeats a running total; it's summed across calls in
+   * `finish()`.
    */
-  setUsage(usageMetadata: unknown): void;
-  /** Number of Gemini calls recorded so far. */
+  setUsage(usage: AiUsage | unknown): void;
+  /** Number of calls recorded so far. */
   readonly calls: number;
   /**
    * Writes the event once: later calls return the first call's promise and change nothing. Never
@@ -60,6 +72,9 @@ export interface AiCallTracker {
    */
   finish(ok: boolean, options?: AiCallFinishOptions): Promise<void>;
 }
+
+const isAiUsage = (u: object): u is AiUsage =>
+  'inputTokens' in u || 'outputTokens' in u || 'cachedTokens' in u || 'thinkingTokens' in u;
 
 const sum = (values: Array<number | null>): number | null => {
   const present = values.filter((v): v is number => typeof v === 'number');
@@ -160,19 +175,25 @@ export function trackAiCall(
   };
 
   return {
-    addCall(response) {
+    addCall(call) {
       try {
-        const info = response ? geminiCallInfo(response) : { model: null, attempts: 0, fallbackUsed: false };
+        const info: AiCallInfo = !call
+          ? { model: null, attempts: 0, fallbackUsed: false }
+          : call instanceof Response
+            ? geminiCallInfo(call)
+            : { model: call.model, attempts: call.attempts, fallbackUsed: call.fallbackUsed };
         calls.push({ ...info, usage: null });
       } catch (error) {
         console.error('ai-call log: could not read call info:', error instanceof Error ? error.message : String(error));
         calls.push({ model: null, attempts: 0, fallbackUsed: false, usage: null });
       }
     },
-    setUsage(usageMetadata) {
-      if (!usageMetadata || typeof usageMetadata !== 'object') return;
+    setUsage(usage) {
+      if (!usage || typeof usage !== 'object') return;
       if (calls.length === 0) calls.push({ model: null, attempts: 0, fallbackUsed: false, usage: null });
-      calls[calls.length - 1].usage = usageFromGemini(usageMetadata);
+      calls[calls.length - 1].usage = isAiUsage(usage)
+        ? { inputTokens: usage.inputTokens, cachedTokens: usage.cachedTokens, outputTokens: usage.outputTokens, thinkingTokens: usage.thinkingTokens }
+        : usageFromGemini(usage);
     },
     get calls() {
       return calls.length;

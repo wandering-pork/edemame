@@ -1,5 +1,6 @@
-// Single source of truth for the Gemini models and the generateContent call, shared by every
-// `api/` function that talks to Gemini. Google retires/renames Flash models regularly, and a
+// The Gemini transport: models, retries, fallback, timeouts, thinking level and streaming for the
+// generateContent call. Endpoints don't call this directly any more: they go through the shared AI
+// layer (api/_lib/ai/), whose Gemini adapter (api/_lib/ai/gemini.ts) is built on this module. Google retires/renames Flash models regularly, and a
 // model can be overloaded for a while (503 "high demand") — so there's a primary and a fallback,
 // both overridable from the Vercel dashboard (GEMINI_MODEL / GEMINI_FALLBACK_MODEL) without a deploy.
 //
@@ -178,9 +179,19 @@ async function tryModel(model: string, apiKey: string, body: unknown, opts: TryO
 export async function callGemini(
   apiKey: string,
   body: unknown,
-  options: { deadline?: number } = {},
+  options: { deadline?: number; models?: GeminiModels } = {},
 ): Promise<Response> {
-  return callWithFallback(apiKey, body, options.deadline, false, undefined);
+  return callWithFallback(apiKey, body, options.deadline, false, undefined, options.models);
+}
+
+/**
+ * Which model to ask first, and which to fall back to. Defaults to GEMINI_MODEL /
+ * GEMINI_FALLBACK_MODEL; the shared AI layer (api/_lib/ai/) passes a per-feature primary from
+ * `AI_MODEL_<FEATURE>`. No fallback (or one equal to the primary) means no fallback attempt.
+ */
+export interface GeminiModels {
+  primary: string;
+  fallback?: string;
 }
 
 /**
@@ -197,9 +208,9 @@ export async function callGemini(
 export async function streamGemini(
   apiKey: string,
   body: unknown,
-  options: { deadline?: number; signal?: AbortSignal } = {},
+  options: { deadline?: number; signal?: AbortSignal; models?: GeminiModels } = {},
 ): Promise<Response> {
-  return callWithFallback(apiKey, body, options.deadline, true, options.signal);
+  return callWithFallback(apiKey, body, options.deadline, true, options.signal, options.models);
 }
 
 async function callWithFallback(
@@ -208,13 +219,16 @@ async function callWithFallback(
   callerDeadline: number | undefined,
   stream: boolean,
   signal: AbortSignal | undefined,
+  models: GeminiModels = { primary: GEMINI_MODEL, fallback: GEMINI_FALLBACK_MODEL },
 ): Promise<Response> {
+  const primaryModel = models.primary;
+  const fallbackModel = models.fallback ?? models.primary;
   // A caller that makes several calls in one request (focus-chat's tool loop) passes one shared
   // deadline, so the calls together still finish well inside Vercel's function limit.
   const deadline = Math.min(callerDeadline ?? Infinity, Date.now() + TOTAL_BUDGET_MS);
-  const hasFallback = GEMINI_FALLBACK_MODEL !== GEMINI_MODEL;
+  const hasFallback = fallbackModel !== primaryModel;
 
-  const primaryResult = await tryModel(GEMINI_MODEL, apiKey, body, {
+  const primaryResult = await tryModel(primaryModel, apiKey, body, {
     deadline,
     stream,
     signal,
@@ -224,32 +238,35 @@ async function callWithFallback(
   });
   const primary = primaryResult.response;
   if (primary.ok || signal?.aborted || !FALLBACK_STATUSES.has(primary.status) || !hasFallback) {
-    return withCallInfo(primary, GEMINI_MODEL, primaryResult.attempts);
+    return withCallInfo(primary, primaryModel, primaryResult.attempts, false);
   }
 
-  console.warn(`Gemini ${GEMINI_MODEL} unavailable (${primary.status}), falling back to ${GEMINI_FALLBACK_MODEL}`);
-  const fallbackResult = await tryModel(GEMINI_FALLBACK_MODEL, apiKey, body, { deadline, stream, signal });
+  console.warn(`Gemini ${primaryModel} unavailable (${primary.status}), falling back to ${fallbackModel}`);
+  const fallbackResult = await tryModel(fallbackModel, apiKey, body, { deadline, stream, signal });
   const fallback = fallbackResult.response;
   const attempts = primaryResult.attempts + fallbackResult.attempts;
   // Both failed: surface the primary's response if the fallback never got a real answer.
   return fallback.ok || fallback.status !== 504
-    ? withCallInfo(fallback, GEMINI_FALLBACK_MODEL, attempts)
-    : withCallInfo(primary, GEMINI_MODEL, attempts);
+    ? withCallInfo(fallback, fallbackModel, attempts, true)
+    : withCallInfo(primary, primaryModel, attempts, false);
 }
 
 /** Response headers saying which model answered and how many HTTP requests the call took (U.3 reads them). */
 export const MODEL_HEADER = "x-edamame-model";
 export const ATTEMPTS_HEADER = "x-edamame-attempts";
+/** "1" when the fallback model answered, "0" otherwise. */
+export const FALLBACK_HEADER = "x-edamame-fallback";
 
 /**
  * Returns `response` with the call-info headers added. Headers on a `fetch()` response are
  * immutable, so this always builds a new `Response` around the same (unread) body, status and
  * headers. A streamed body is passed through untouched, not buffered.
  */
-function withCallInfo(response: Response, model: string, attempts: number): Response {
+function withCallInfo(response: Response, model: string, attempts: number, fallbackUsed: boolean): Response {
   const headers = new Headers(response.headers);
   headers.set(MODEL_HEADER, model);
   headers.set(ATTEMPTS_HEADER, String(attempts));
+  headers.set(FALLBACK_HEADER, fallbackUsed ? "1" : "0");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -261,7 +278,11 @@ function withCallInfo(response: Response, model: string, attempts: number): Resp
 export function geminiCallInfo(response: Response): { model: string | null; attempts: number; fallbackUsed: boolean } {
   const model = response.headers.get(MODEL_HEADER);
   const attempts = Number(response.headers.get(ATTEMPTS_HEADER)) || 0;
-  return { model, attempts, fallbackUsed: model !== null && model !== GEMINI_MODEL };
+  // The primary can differ per feature (AI_MODEL_<FEATURE>), so the fallback flag travels in its
+  // own header; without it, "not the default primary" is the best guess.
+  const flag = response.headers.get(FALLBACK_HEADER);
+  const fallbackUsed = flag !== null ? flag === "1" : model !== null && model !== GEMINI_MODEL;
+  return { model, attempts, fallbackUsed };
 }
 
 /** Thrown by `readGeminiStream()` when a stream stalls or runs past the caller's deadline. */
