@@ -15,7 +15,8 @@ In the Add/Edit Client form, click **Scan Passport** to open the scanner. Drag-a
 a photo of the passport's data page; Gemini Vision reads it and pre-fills first name, last name,
 date of birth, nationality, passport number, expiry date, and gender. Review the extracted fields
 before saving — you can correct anything the scan got wrong, or click **Continue with Manual
-Entry** if the scan fails.
+Entry** if the scan fails. Each person can scan up to 20 passports an hour and 100 a day; if you
+reach that limit, the scanner says how long to wait, and you can still type the details in by hand.
 
 ## Searching and browsing the list
 

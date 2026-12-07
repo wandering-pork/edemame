@@ -17,6 +17,7 @@ import { CaseFilesDragList } from '../components/case-details/CaseFilesDragList'
 import { createPortal } from 'react-dom';
 import { EdiePanel, type EdieSkill, type EdieSuggestion } from '../components/edie/EdiePanel';
 import { useEdieChat } from '../components/edie/useEdieChat';
+import { EDIE_SKILL_PROMPTS, firstNameOf, type EdieSkillId } from '../lib/ediePage';
 import { useEdie } from '../contexts/EdieContext';
 import { EdieButton } from '../components/edie/EdieButton';
 import { CaseOverview } from '../components/case-details/CaseOverview';
@@ -343,7 +344,6 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
 
   const completedTasks = caseTasks.filter(isTaskClosed);
   const pendingTasks = caseTasks.filter(t => !isTaskClosed(t));
-  const progress = caseTasks.length > 0 ? Math.round((completedTasks.length / caseTasks.length) * 100) : 0;
 
   const hasOverdue = pendingTasks.some(t => !isWaiting(t) && new Date(t.date) < new Date());
   const uploadedCount = checklist.filter(c => c.status === 'linked' || c.status === 'verified').length;
@@ -885,23 +885,28 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     caseId: caseItem.id,
     load: () => repos.chat.getByCaseId(caseItem.id),
     save: convs => { repos.chat.setForCase(caseItem.id, convs); },
-    getCaseContext: () => [
-      `Case: ${caseItem.title}`,
-      `Client: ${client.name}`,
-      applicant && applicant.id !== client.id ? `Applicant: ${applicant.name}` : null,
-      visaSubclass ? `Visa Type: ${subclassShortLabel(visaSubclass, currentCase.visaSubstream)}` : null,
-      `Stage: ${caseStageName(currentCase.stage, phaseView)}${currentCase.onHold ? ' (on hold)' : ''}`,
-      `Progress: ${completedTasks.length}/${caseTasks.length} tasks completed (${progress}%)`,
-      pendingTasks.length > 0 ? `Next task: ${pendingTasks[0]?.title}` : null,
-      checklist.length > 0 ? `Documents: ${uploadedCount}/${checklist.length} collected` : null,
-    ].filter(Boolean).join('\n'),
+    // Allowed fields only, and the applicant's first name only (never a surname, DOB, passport or
+    // contact details). The server validates and caps every field again (api/_lib/edieInput.ts).
+    getCaseContext: () => ({
+      caseTitle: caseItem.title,
+      visaType: visaSubclass ? subclassShortLabel(visaSubclass, currentCase.visaSubstream) : undefined,
+      stage: caseStageName(currentCase.stage, phaseView),
+      onHold: !!currentCase.onHold,
+      progress: { done: completedTasks.length, total: caseTasks.length },
+      nextTaskTitle: pendingTasks[0]?.title,
+      documents: checklist.length > 0 ? { collected: uploadedCount, total: checklist.length } : undefined,
+      applicantFirstName: firstNameOf((applicant ?? client).name),
+    }),
+    page: 'case-details',
   });
 
-  /** Opens Edie and sends `msg` to the case chat straight away. */
-  const handleSkillAction = (msg: string) => {
+  /** Opens Edie and sends `msg` to the case chat straight away (`skill`: one of Edie's fixed skills). */
+  const handleSkillAction = (msg: string, skill?: EdieSkillId) => {
     edie.setOpen(true);
-    void chat.sendText(msg);
+    void chat.sendText(msg, skill);
   };
+  /** Sends one of Edie's fixed skills: its exact text plus its id, so the server's topic check recognises it. */
+  const sendSkill = (skill: EdieSkillId) => handleSkillAction(EDIE_SKILL_PROMPTS[skill], skill);
 
   // ---- Top-bar action handlers ----
   const handleEligibility = () => {
@@ -1203,9 +1208,11 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   // Edie's fixed AI skills. Each has exactly one home: here.
   const prefillTitle = 'Asks Edie in the chat';
   const edieSkills: EdieSkill[] = [
-    { id: 'summarise', label: 'Summarise case', title: prefillTitle, onSelect: () => handleSkillAction('Summarise where this case is up to, what is outstanding, and what I should do next.') },
-    { id: 'cover-letter', label: 'Draft cover letter', title: prefillTitle, onSelect: () => handleSkillAction('Please help me draft a cover letter for this immigration case.') },
-    { id: 'consultation-checklist', label: 'Draft consultation checklist', title: prefillTitle, onSelect: () => handleSkillAction('Draft a consultation checklist for this case.') },
+    { id: 'summarise', label: 'Summarise case', title: prefillTitle, onSelect: () => sendSkill('summarise_case') },
+    // Kept for now (Edie guardrails Decision 6, pending the owner's decision): the agent's own work
+    // product, so the topic check lets them through and Edie's prompt allows drafting them.
+    { id: 'cover-letter', label: 'Draft cover letter', title: prefillTitle, onSelect: () => sendSkill('cover_letter') },
+    { id: 'consultation-checklist', label: 'Draft consultation checklist', title: prefillTitle, onSelect: () => sendSkill('consultation_checklist') },
     { id: 'eligibility-check', label: 'Re-check eligibility', title: 'Opens the Visa Advisor for this client', onSelect: handleEligibility },
   ];
 
@@ -2107,6 +2114,8 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
           filingIssueMessageId={chat.filingIssueMessageId}
           onConfirmIssueDraft={chat.confirmIssueDraft}
           onCancelIssueDraft={chat.cancelIssueDraft}
+          unavailableNotice={chat.unavailableNotice}
+          onDismissUnavailable={chat.dismissUnavailableNotice}
         />,
         edie.panelEl,
       )}

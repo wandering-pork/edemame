@@ -248,6 +248,10 @@ already cover — each with a one-line reason. Nothing is added automatically: r
 suggestion and click **Accept** (it's added as a task, dated relative to the step it's anchored
 to, or the case start date if none) or **Reject** (it's dismissed).
 
+**Suggest extra tasks** and AI task plans share one usage limit: 20 an hour and 100 a day per
+person. If you reach it, the message under the button says how long to wait (see the FAQ for all
+AI limits).
+
 ### Task status
 
 Each task row has a small tick to toggle **Done** (click again to reopen), and a status menu — the
@@ -288,14 +292,17 @@ pins it down:
 ## Chatting with Edie
 
 Open a case, then click **Ask Edie** in the case header (or press **Ctrl+J**) to chat about the case. Edie
-already knows the case's client, visa subclass, stage, task progress and document checklist, so you
-don't need to repeat that context.
+already knows a short summary of the case (its title, the applicant's first name, visa subclass,
+stage, task progress, next task and document checklist progress), so you don't need to repeat that
+context. It doesn't see surnames, dates of birth, passport numbers or contact details.
 
 You can ask it to:
 - Answer questions about visa requirements, processes, and timelines.
 - Draft correspondence or a document checklist for the client.
 - Summarise the case's eligibility position or flag risks.
-- Explain how to use any Edamame feature — it answers "how do I…" questions from this User Manual.
+- Explain how to use Edamame — it answers "how do I…" questions from this User Manual. On a case it
+  has the Case Manager pages in full; for another part of Edamame it tells you which page to open and
+  ask on (see [Edie](../edie/getting-started.md#what-edie-knows-on-each-page)).
 
 Use **New chat** to start a fresh conversation thread for the case, and switch between existing threads
 using the tabs above the message list.

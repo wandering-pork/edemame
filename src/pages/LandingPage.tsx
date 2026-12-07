@@ -1263,6 +1263,9 @@ export default function LandingPage() {
         }
         .fl-colophon__ask a:hover, .fl-colophon__ask button:hover { color: var(--ink); }
         .fl-colophon__fine { margin: 26px 0 0; font-size: 12px; color: var(--ink-soft); }
+        .fl-colophon__fine a, .fl-form__legal a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+        .fl-colophon__fine a:hover, .fl-form__legal a:hover { color: var(--ink); }
+        .fl-form__legal { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-soft); }
 
         /* ------------------------------------------------------ reveal base */
         [data-in] .fl-rise { opacity: 0; transform: translateY(14px); transition: opacity 620ms var(--ease), transform 620ms var(--ease); }
@@ -1974,6 +1977,9 @@ export default function LandingPage() {
                       <button type="submit" className="fl-btn fl-form__go" disabled={upBusy}>
                         {upBusy ? 'Creating account…' : 'Create account'}
                       </button>
+                      <p className="fl-form__legal">
+                        By creating an account you agree to our <Link to="/privacy">privacy policy</Link>.
+                      </p>
                     </form>
                   )}
                 </div>
@@ -2000,7 +2006,7 @@ export default function LandingPage() {
                 </>
               )}.
             </p>
-            <p className="fl-colophon__fine">&copy; 2026 Edamame Legal Flow. All rights reserved.</p>
+            <p className="fl-colophon__fine">&copy; 2026 Edamame Legal Flow. All rights reserved. <Link to="/privacy">Privacy policy</Link></p>
           </div>
         </footer>
       </div>

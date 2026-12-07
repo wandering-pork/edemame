@@ -14,6 +14,10 @@ export interface Profile {
   linkedAt: string | null;
   /** The firm this user is currently acting as (Step 1 · 1F). Cloud-only; null in local mode and for a cloud user with no firm yet. */
   currentFirmId: string | null;
+  /** Settings -> Privacy "Share usage counts" switched off. */
+  usageTrackingOptOut: boolean;
+  /** The privacy notice version (lib/privacyPolicy.ts) this user dismissed; 0 = never. */
+  privacyNoticeSeenVersion: number;
 }
 
 interface ProfileRow {
@@ -26,6 +30,8 @@ interface ProfileRow {
   linked_folder_name: string | null;
   linked_at: string | null;
   current_firm_id: string | null;
+  usage_tracking_opt_out?: boolean | null;
+  privacy_notice_seen_version?: number | null;
 }
 
 function fromRow(row: ProfileRow): Profile {
@@ -39,6 +45,8 @@ function fromRow(row: ProfileRow): Profile {
     linkedFolderName: row.linked_folder_name,
     linkedAt: row.linked_at,
     currentFirmId: row.current_firm_id ?? null,
+    usageTrackingOptOut: row.usage_tracking_opt_out ?? false,
+    privacyNoticeSeenVersion: row.privacy_notice_seen_version ?? 0,
   };
 }
 
@@ -72,6 +80,8 @@ export interface ProfileUpdate {
   linkedAt?: string | null;
   /** Self-heal path only — normally set server-side by the `create_firm`/accept-invite RPCs, not through this update. See FirmContext.tsx. */
   currentFirmId?: string | null;
+  usageTrackingOptOut?: boolean;
+  privacyNoticeSeenVersion?: number;
 }
 
 export async function updateProfile(userId: string, update: ProfileUpdate): Promise<Profile> {
@@ -84,6 +94,8 @@ export async function updateProfile(userId: string, update: ProfileUpdate): Prom
   if (update.linkedFolderName !== undefined) patch.linked_folder_name = update.linkedFolderName;
   if (update.linkedAt !== undefined) patch.linked_at = update.linkedAt;
   if (update.currentFirmId !== undefined) patch.current_firm_id = update.currentFirmId;
+  if (update.usageTrackingOptOut !== undefined) patch.usage_tracking_opt_out = update.usageTrackingOptOut;
+  if (update.privacyNoticeSeenVersion !== undefined) patch.privacy_notice_seen_version = update.privacyNoticeSeenVersion;
 
   const { data, error } = await supabase
     .from('profiles')

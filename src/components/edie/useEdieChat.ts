@@ -3,7 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useAuth } from '../../contexts/AuthContext';
 import type { FocusChatMessage, FocusConversation } from '../../types';
-import { readAiBusyMessage } from '../../lib/aiErrors';
+import { readAiNotice } from '../../lib/aiErrors';
+import {
+  EDIE_MAX_HISTORY_MESSAGES, EDIE_MAX_MESSAGE_CHARS, type EdieCaseContext, type EdiePage, type EdieSkillId,
+} from '../../lib/ediePage';
 
 interface UseEdieChatOptions {
   /** Conversations are reloaded whenever this changes (e.g. the case id). */
@@ -12,8 +15,10 @@ interface UseEdieChatOptions {
   caseId: string;
   load: () => Promise<FocusConversation[]>;
   save: (conversations: FocusConversation[]) => void;
-  /** Case facts sent with every message; undefined outside a case. */
-  getCaseContext: () => string | undefined;
+  /** Case facts sent with every message (allowed fields only); undefined outside a case. */
+  getCaseContext: () => EdieCaseContext | undefined;
+  /** The page Edie is open on, which picks the user manual module Edie reads (undefined: none). */
+  page: EdiePage | undefined;
 }
 
 export interface EdieChat {
@@ -27,15 +32,31 @@ export interface EdieChat {
   createConversation: () => void;
   /** Sends what's in the chat box. */
   sendMessage: () => Promise<void>;
-  /** Sends `text` straight away (Edie's suggestion and skill buttons), leaving the chat box alone. */
-  sendText: (text: string) => Promise<void>;
+  /**
+   * Sends `text` straight away (Edie's suggestion and skill buttons), leaving the chat box alone.
+   * `skill`: the fixed skill that sent it (EDIE_SKILL_PROMPTS), so the server's topic check knows.
+   */
+  sendText: (text: string, skill?: EdieSkillId) => Promise<void>;
   /** Stops the reply Edie is writing. What's already arrived is kept. */
   stopReply: () => void;
   filingIssueMessageId: string | null;
   confirmIssueDraft: (messageId: string) => Promise<void>;
   cancelIssueDraft: (messageId: string) => void;
   chatEndRef: React.RefObject<HTMLDivElement>;
+  /**
+   * Set once the server says Edie is switched off (503 `ai_disabled`, the AI_ENABLED / EDIE_ENABLED
+   * kill switches): the message to show in place of the chat box. Null while Edie is available.
+   * The browser can't know in advance, so it's only set after the first refused message. It
+   * clears on its own after UNAVAILABLE_NOTICE_MS, when Edie answers again, when the chat moves to
+   * another case or page, or via `dismissUnavailableNotice` (the notice's Try again button).
+   */
+  unavailableNotice: string | null;
+  /** Brings the chat box back so the person can try again. */
+  dismissUnavailableNotice: () => void;
 }
+
+/** How long the "Edie is switched off" notice replaces the chat box before it's offered again. */
+export const UNAVAILABLE_NOTICE_MS = 2 * 60 * 1000;
 
 /**
  * Edie's chat: conversations, sending to `/api/focus-chat`, and the agentic
@@ -46,17 +67,26 @@ export interface EdieChat {
  * A drafted issue is never filed automatically: only `confirmIssueDraft`
  * calls `/api/file-github-issue`, the one endpoint that posts the issue.
  */
-export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: UseEdieChatOptions): EdieChat {
+export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page }: UseEdieChatOptions): EdieChat {
   const { session } = useAuth();
   const [conversations, setConversations] = useState<FocusConversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [filingIssueMessageId, setFilingIssueMessageId] = useState<string | null>(null);
+  const [unavailableNotice, setUnavailableNotice] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   // The reply being written, so Stop (or leaving the page) can cancel it.
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
+  const dismissUnavailableNotice = useCallback(() => setUnavailableNotice(null), []);
+  // The switch may be turned back on at any time, so the notice never stays for good.
+  useEffect(() => {
+    if (!unavailableNotice) return;
+    const t = setTimeout(() => setUnavailableNotice(null), UNAVAILABLE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [unavailableNotice]);
+  useEffect(() => { setUnavailableNotice(null); }, [scopeKey]);
 
   // Callers pass fresh closures every render; read them through refs so the
   // handlers below don't go stale and don't need them as dependencies.
@@ -115,9 +145,10 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
     ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
   }), [session]);
 
-  const send = useCallback(async (raw: string, fromInput: boolean) => {
+  const send = useCallback(async (raw: string, fromInput: boolean, skill?: EdieSkillId) => {
     const text = raw.trim();
-    if (!text || isSending) return;
+    // Over-long messages aren't sent: the chat box says so (EdiePanel) and keeps the text to edit.
+    if (!text || isSending || text.length > EDIE_MAX_MESSAGE_CHARS) return;
 
     let convId = activeConvId;
     let history = conversations.find(c => c.id === convId)?.messages ?? [];
@@ -188,24 +219,41 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({
-          messages: historyMessages.map(m => ({ role: m.role, content: m.content })),
+          // Only the newest messages: the server ignores anything older anyway.
+          messages: historyMessages.slice(-EDIE_MAX_HISTORY_MESSAGES).map(m => ({ role: m.role, content: m.content })),
           caseContext: contextRef.current(),
+          page,
           issuesFiledInSession,
+          // Only for a fixed skill's own text; the server checks the id and the text both match.
+          ...(skill ? { skill } : {}),
         }),
         // Aborting also closes the connection, which tells the server to stop asking Gemini.
         signal: controller.signal,
       });
       if (!response.ok) {
-        const busy = await readAiBusyMessage(response);
+        // 413 (message too long) and 400 carry a message written to be shown as-is. So do the AI
+        // notices: busy (503 ai_busy) and a limit reached (429 ai_limit, "You've reached Edie's
+        // hourly limit. Try again in 12 minutes."), shown as Edie's reply. Switched off (503
+        // ai_disabled) also replaces the chat box with the notice.
+        let shown: string | null;
+        if (response.status === 413 || response.status === 400) {
+          shown = await response.json().then(b => (typeof b?.error === 'string' ? b.error : null), () => null);
+        } else {
+          const notice = await readAiNotice(response);
+          if (notice?.code === 'ai_disabled') setUnavailableNotice(notice.message);
+          shown = notice?.message ?? null;
+        }
         appendMessage(targetId, {
           id: uuidv4(),
           role: 'assistant',
-          content: busy ?? 'Sorry, I could not generate a response. Please try again.',
+          content: shown ?? 'Sorry, I could not generate a response. Please try again.',
           createdAt: new Date().toISOString(),
           kind: 'text',
         });
         return;
       }
+      // Answered, so Edie is (back) on: a skill button can still send while the notice shows.
+      setUnavailableNotice(null);
 
       const applyEvent = (event: any) => {
         if (event?.type === 'text' && typeof event.delta === 'string') {
@@ -276,10 +324,10 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
       if (abortRef.current === controller) abortRef.current = null;
       setIsSending(false);
     }
-  }, [isSending, activeConvId, conversations, caseId, updateConvs, appendMessage, authHeaders]);
+  }, [isSending, activeConvId, conversations, caseId, page, updateConvs, appendMessage, authHeaders]);
 
   const sendMessage = useCallback(() => send(chatInput, true), [send, chatInput]);
-  const sendText = useCallback((text: string) => send(text, false), [send]);
+  const sendText = useCallback((text: string, skill?: EdieSkillId) => send(text, false, skill), [send]);
   const stopReply = useCallback(() => abortRef.current?.abort(), []);
 
   const patchMessage = useCallback((convId: string, messageId: string, patch: Partial<FocusChatMessage>) => {
@@ -351,5 +399,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
     confirmIssueDraft,
     cancelIssueDraft,
     chatEndRef,
+    unavailableNotice,
+    dismissUnavailableNotice,
   };
 }

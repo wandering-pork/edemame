@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { currentFocusTask, taskTimeline, checklistBreakdown, suggestQuickActions } from './caseOverview';
 import type { DocumentChecklistItem, Task, TaskStatus } from '../types';
+import { matchScopeKeyword } from '../../api/_lib/edieScope';
 
 function makeTask(id: string, date: string, status: TaskStatus = 'not_started', priorityOrder = 0): Task {
   return {
@@ -81,6 +82,19 @@ describe('suggestQuickActions', () => {
     const actions = suggestQuickActions({ ...base, currentTask: current });
     expect(actions[0]).toMatchObject({ id: 'chase', kind: 'agent' });
     expect((actions[0] as { prompt: string }).prompt).toContain('Mei Lin');
+  });
+
+  it("asks Edie what a client message should cover, never to write it (Edie guardrails E3)", () => {
+    const checklist = [makeItem('1', 'pending')];
+    const actions = suggestQuickActions({ ...base, currentTask: makeTask('w', '2026-10-01', 'waiting_client'), checklist });
+    const prompts = actions.filter(a => a.kind === 'agent').map(a => (a as { prompt: string }).prompt);
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts) {
+      expect(prompt).toMatch(/^What should /);
+      expect(prompt).not.toMatch(/\b(draft|write|compose)\b/i);
+      // Not caught by the topic check's fallback keyword list either.
+      expect(matchScopeKeyword(prompt)).toBeNull();
+    }
   });
 
   it('suggests requesting pending docs and verifying linked ones, capped at the limit', () => {

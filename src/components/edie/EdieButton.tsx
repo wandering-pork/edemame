@@ -72,7 +72,7 @@ export const EdieButton: React.FC<EdieButtonProps> = ({ placement }) => {
           <span aria-hidden="true" className="absolute -top-[7px] right-8 w-3 h-3 rotate-45 bg-paper-2 dark:bg-plate-card border-l border-t border-edamame/40" />
           <p className="text-[13px] font-bold text-ink dark:text-plate-ink">Edie has {suggestionsText} for this case</p>
           <p className="mt-1 text-[12px] leading-relaxed text-ink-soft dark:text-plate-ink-soft">
-            Edie can draft client emails, summarise the case and answer questions about it. Open Edie any time with{' '}
+            Edie can summarise the case, flag what's outstanding and answer questions about it. Open Edie any time with{' '}
             <kbd className="px-1 py-px rounded border border-ink/15 dark:border-plate-ink/20 bg-paper dark:bg-plate font-sans text-[11px] font-semibold text-ink dark:text-plate-ink">{shortcut}</kbd>.
           </p>
           <div className="mt-3 flex items-center justify-end gap-2">

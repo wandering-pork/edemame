@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Theme, UsageEvent, FirmJobTitle } from '../types';
-import { Moon, Sun, Save, Check, Palette, LogOut, FolderCog, AlertTriangle, Cloud, HardDrive, BarChart3, Building2 } from 'lucide-react';
+import { Moon, Sun, Save, Check, Palette, LogOut, FolderCog, AlertTriangle, Cloud, HardDrive, BarChart3, Building2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/ProfileContext';
 import { useLocalFolder } from '@/contexts/LocalFolderContext';
@@ -16,6 +16,10 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { saveHandle } from '@/lib/folderHandleStore';
 import { FIRM_JOB_TITLES, firmJobTitleLabel, firmRoleLabel } from '@/lib/firmDirectory';
 import { friendlyInviteError } from '@/lib/firmInvites';
+import { flushUsageEvents, track } from '@/services/usageTracking';
+import { RecordedEventsTable } from '@/components/RecordedEventsTable';
+import { PRIVACY_POLICY_IS_DRAFT } from '@/lib/privacyPolicy';
+import { summariseAiUsage, type AiUsageSummary, type AiUsageSummaryRow } from '@/lib/aiUsage';
 
 const initialsOf = (s: string) =>
   s
@@ -36,6 +40,31 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
   const [saved, setSaved] = useState(false);
   const { user, signOut } = useAuth();
   const { profile, updateProfile, refetchProfile } = useProfile();
+  const location = useLocation();
+  const [privacySaving, setPrivacySaving] = useState(false);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const trackingOptOut = profile?.usageTrackingOptOut ?? false;
+  const trackingBuildEnabled = import.meta.env.VITE_USAGE_TRACKING_ENABLED === 'true';
+
+  // /settings#privacy (linked from the privacy notice): React Router doesn't scroll to hashes.
+  useEffect(() => {
+    if (location.hash !== '#privacy') return;
+    const el = document.getElementById('privacy');
+    if (el) el.scrollIntoView({ block: 'start' });
+  }, [location.hash]);
+
+  const toggleUsageSharing = async () => {
+    setPrivacySaving(true);
+    setPrivacyError(null);
+    try {
+      await updateProfile({ usageTrackingOptOut: !trackingOptOut });
+    } catch (err) {
+      console.error('Failed to save usage sharing setting:', err);
+      setPrivacyError("Couldn't save this setting. Check your connection and try again.");
+    } finally {
+      setPrivacySaving(false);
+    }
+  };
   const { changeFolder } = useLocalFolder();
   const repositories = useRepositories();
   const { firm, role: firmRole, members: firmMembers, refreshDirectory, leaveFirm } = useFirm();
@@ -46,6 +75,9 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
   const [switchProgress, setSwitchProgress] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [usageEvents, setUsageEvents] = useState<UsageEvent[] | null>(null);
+  // "AI usage" (Edie guardrails E2): totals from the AI limiter, in both storage modes (everyone's
+  // signed in to Supabase). null while loading; 'error' if the RPC failed (e.g. not applied yet).
+  const [aiUsage, setAiUsage] = useState<AiUsageSummary | 'error' | null>(null);
   const navigate = useNavigate();
 
   // Firm section (Step 1 · 1G.5) state.
@@ -129,6 +161,23 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
     return () => { cancelled = true; };
   }, [repositories]);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) { setAiUsage('error'); return; }
+    let cancelled = false;
+    // Owners/admins in Cloud mode get the firm's totals; anyone else their own (decided server-side).
+    const fallbackScope = profile?.storageMode === 'cloud' && (firmRole === 'owner' || firmRole === 'admin') ? 'firm' : 'user';
+    supabase.rpc('ai_usage_summary').then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        console.error('Failed to load AI usage:', error.message);
+        setAiUsage('error');
+        return;
+      }
+      setAiUsage(summariseAiUsage(data as AiUsageSummaryRow[] | null, fallbackScope));
+    });
+    return () => { cancelled = true; };
+  }, [profile?.storageMode, firmRole, firm?.id]);
+
   const usageStats = React.useMemo(() => {
     const events = usageEvents ?? [];
     const eligibilityEvents = events.filter(e => e.type === 'eligibility_check');
@@ -207,6 +256,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
       setSwitchProgress('Finishing up...');
       try {
         await updateProfile({ storageMode: 'cloud' });
+        track('storage_mode_set', { from: 'local', to: 'cloud' });
       } catch (err) {
         console.error('Copied all data to cloud but failed to update storageMode on the profile:', err);
         setSwitchError('Your data was copied to the cloud, but we could not finish switching modes. Please try again — a retry clears and recopies cleanly.');
@@ -214,6 +264,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
         setSwitchProgress(null);
         return;
       }
+      await flushUsageEvents();
       window.location.reload();
     } catch (err) {
       console.error('Failed to switch storage mode to cloud:', err);
@@ -264,6 +315,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
       try {
         await saveHandle(user!.id, handle);
         await updateProfile({ storageMode: 'local', linkedFolderName: handle.name, linkedAt: new Date().toISOString() });
+        track('storage_mode_set', { from: 'cloud', to: 'local' });
       } catch (err) {
         console.error(`Copied all data into "${handle.name}" but failed to finish switching storageMode to local:`, err);
         setSwitchError(`Your data was copied into "${handle.name}", but we could not finish switching modes. Please try again.`);
@@ -271,6 +323,7 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
         setSwitchProgress(null);
         return;
       }
+      await flushUsageEvents();
       window.location.reload();
     } catch (err) {
       console.error('Failed to switch storage mode to local:', err);
@@ -739,7 +792,118 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
           </div>
           <div className="px-6 pb-5 flex items-start gap-1.5 text-xs text-ink-faint dark:text-plate-ink-faint">
             <AlertTriangle size={13} className="flex-shrink-0 mt-0.5" />
-            <span>Estimated AI cost is a placeholder ($0.00) until real Gemini pricing is configured — token counts above are accurate.</span>
+            <span>Estimated AI cost uses Google's published Gemini prices and covers eligibility checks only — token counts above are accurate.</span>
+          </div>
+          {/* AI usage (Edie guardrails E2): turns and tokens per AI feature, last 30 days. */}
+          <div className="px-6 py-5 border-t border-ink/10 dark:border-plate-ink/15">
+            <h3 className="text-xs font-bold text-ink dark:text-plate-ink">AI usage · last 30 days</h3>
+            <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-0.5">
+              {aiUsage && aiUsage !== 'error' && aiUsage.scope === 'firm'
+                ? 'Everyone in your firm.'
+                : 'Just you.'}
+              {' '}Each AI feature has an hourly and a daily limit per person
+              {profile?.storageMode === 'cloud' ? ', and your firm has a shared daily AI allowance.' : '.'}
+            </p>
+            {aiUsage === 'error' ? (
+              <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-3">AI usage isn't available right now.</p>
+            ) : (
+              <table className="w-full mt-3 text-xs">
+                <thead>
+                  <tr className="text-left text-ink-faint dark:text-plate-ink-faint">
+                    <th className="font-semibold py-1">Feature</th>
+                    <th className="font-semibold py-1 text-right">Uses</th>
+                    <th className="font-semibold py-1 text-right">Tokens</th>
+                    <th className="font-semibold py-1 text-right">Limit reached</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(aiUsage?.lines ?? summariseAiUsage([]).lines).map(line => (
+                    <tr key={line.endpoint} className="border-t border-ink/5 dark:border-plate-ink/10 text-ink dark:text-plate-ink">
+                      <td className="py-1.5">{line.label}</td>
+                      <td className="py-1.5 text-right tabular-nums">{aiUsage === null ? '—' : line.turns.toLocaleString()}</td>
+                      <td className="py-1.5 text-right tabular-nums">{aiUsage === null ? '—' : line.tokens.toLocaleString()}</td>
+                      <td className="py-1.5 text-right tabular-nums">{aiUsage === null ? '—' : line.limitHits.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {/* Edie guardrails E3: how often Edie declined off-topic messages, and how often its topic check couldn't run. */}
+            {aiUsage && aiUsage !== 'error' && (() => {
+              const edieLine = aiUsage.lines.find(l => l.endpoint === 'edie');
+              if (!edieLine) return null;
+              return (
+                <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-2">
+                  Edie declined {edieLine.scopeRefusals.toLocaleString()} off-topic message{edieLine.scopeRefusals === 1 ? '' : 's'}
+                  {edieLine.scopeCheckFailures > 0
+                    ? `. Its topic check was unavailable for ${edieLine.scopeCheckFailures.toLocaleString()} message${edieLine.scopeCheckFailures === 1 ? '' : 's'}, which got a short answer or were declined.`
+                    : '.'}
+                  {' '}Several off-topic messages in an hour pause Edie for 15 minutes.
+                </p>
+              );
+            })()}
+          </div>
+        </div>
+
+        {/* Privacy section (docs/plans/privacy-notice.md, P.3) */}
+        <div id="privacy" className="mt-6 scroll-mt-6 bg-paper-2 dark:bg-plate-card rounded-xl border border-ink/15 dark:border-plate-ink/20 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-ink/10 dark:border-plate-ink/15 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-edamame/10 dark:bg-edamame/15 text-edamame-600 dark:text-edamame-400 flex items-center justify-center">
+              <ShieldCheck size={16} />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-ink dark:text-plate-ink">Privacy</h2>
+              <p className="text-xs text-ink-faint dark:text-plate-ink-faint">What Edamame records about how you use the app.</p>
+            </div>
+          </div>
+          <div className="p-6">
+            <div className="flex items-start justify-between gap-6">
+              <div className="min-w-0">
+                <p id="share-usage-label" className="text-[13.5px] font-semibold text-ink dark:text-plate-ink">Share usage counts</p>
+                <p id="share-usage-help" className="mt-1 max-w-[60ch] text-xs leading-relaxed text-ink-soft dark:text-plate-ink-soft">
+                  Counts like &ldquo;opened a case&rdquo; or &ldquo;opened Templates&rdquo;, never client details. Turning this off doesn&rsquo;t stop AI feature use being recorded, because AI limits and billing depend on it.
+                </p>
+                {!trackingBuildEnabled && (
+                  <p className="mt-1 text-xs text-ink-faint dark:text-plate-ink-faint">Usage counts aren&rsquo;t being collected at the moment.</p>
+                )}
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!trackingOptOut}
+                aria-labelledby="share-usage-label"
+                aria-describedby="share-usage-help"
+                disabled={privacySaving || !profile}
+                onClick={toggleUsageSharing}
+                className={`relative mt-0.5 inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-edamame-700 disabled:opacity-60 ${
+                  !trackingOptOut ? 'bg-edamame-600' : 'bg-ink/25 dark:bg-plate-ink/30'
+                }`}
+              >
+                <span className="sr-only">{!trackingOptOut ? 'On' : 'Off'}</span>
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${!trackingOptOut ? 'translate-x-[22px]' : 'translate-x-0.5'}`}
+                />
+              </button>
+            </div>
+            {privacyError && <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">{privacyError}</p>}
+
+            <details className="group mt-5 rounded-lg border border-ink/10 dark:border-plate-ink/15">
+              <summary className="cursor-pointer select-none px-4 py-2.5 text-xs font-semibold text-ink dark:text-plate-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-edamame-700">
+                Everything that&rsquo;s recorded
+              </summary>
+              <div className="px-4 pb-4">
+                <p className="mb-2 text-xs text-ink-soft dark:text-plate-ink-soft">
+                  Each record also notes who did it, your firm (Cloud Storage), your storage mode, and when.
+                </p>
+                <RecordedEventsTable compact />
+              </div>
+            </details>
+
+            <p className="mt-4 text-xs text-ink-soft dark:text-plate-ink-soft">
+              <Link to="/privacy" className="font-semibold text-edamame-700 underline-offset-2 hover:underline dark:text-edamame-400">Read the privacy policy</Link>
+              {PRIVACY_POLICY_IS_DRAFT ? ' (draft, under review).' : '.'}
+            </p>
           </div>
         </div>
 

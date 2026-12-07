@@ -1,8 +1,9 @@
 import React, { useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useEdie } from '../../contexts/EdieContext';
 import { EdiePanel, type EdieSkill } from './EdiePanel';
 import { useEdieChat } from './useEdieChat';
+import { ediePageForPath } from '../../lib/ediePage';
 
 const GENERAL_SCOPE = 'general';
 
@@ -14,6 +15,7 @@ const GENERAL_SCOPE = 'general';
 export const EdieGeneral: React.FC = () => {
   const { setOpen, generalConversations, setGeneralConversations } = useEdie();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
   const chat = useEdieChat({
     scopeKey: GENERAL_SCOPE,
@@ -21,6 +23,8 @@ export const EdieGeneral: React.FC = () => {
     load: async () => generalConversations,
     save: setGeneralConversations,
     getCaseContext: () => undefined,
+    // Picks the user manual module Edie reads for this page; the rest are listed in an index.
+    page: ediePageForPath(pathname),
   });
 
   /** Starts a message for the user to finish (Report a problem). */
@@ -59,6 +63,8 @@ export const EdieGeneral: React.FC = () => {
       filingIssueMessageId={chat.filingIssueMessageId}
       onConfirmIssueDraft={chat.confirmIssueDraft}
       onCancelIssueDraft={chat.cancelIssueDraft}
+      unavailableNotice={chat.unavailableNotice}
+          onDismissUnavailable={chat.dismissUnavailableNotice}
     />
   );
 };

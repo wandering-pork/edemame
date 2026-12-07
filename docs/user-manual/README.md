@@ -12,14 +12,15 @@ to update what the agent knows, just edit or add markdown files and redeploy.
 - Start every file with a single top-level heading (`# Topic Title`) — the agent uses this as the
   page's title when citing it in an answer.
 - Organize files into subfolders that mirror the product's modules (e.g. `case-manager/`,
-  `clients/`, `visa-advisor/`). Subfolders are just for your own organization — the agent reads
-  every `.md` file in this tree recursively regardless of nesting.
+  `clients/`, `visa-advisor/`). Each top-level subfolder is a **module**, and Edie reads the module
+  for the page it's open on (see "How this is wired up" below), so put a page where users would ask
+  about it.
 - Write for the end user (immigration lawyer / agency staff), not for developers. Describe what a
   feature does, where to find it, and step-by-step how to use it. Avoid internal implementation
   detail.
-- Keep pages reasonably short and focused. The full contents of this folder are loaded into the
-  agent's context on every chat request, so avoid pasting huge unrelated reference material into a
-  single page.
+- Keep pages reasonably short and focused, and keep each module under 50,000 characters (a module
+  over that is cut off, with a warning in the server logs and a failing unit test). `case-manager/`
+  is the largest; split it if it grows past that.
 
 ## Keep it in sync with the product
 
@@ -31,8 +32,18 @@ working in this repo to check this folder on every user-facing change.
 
 ## How this is wired up
 
-`api/_lib/userManual.ts` reads every `.md` file under this folder and concatenates them into a
-single context block that gets injected into the system prompt sent to Gemini in
-[`api/focus-chat.ts`](../../api/focus-chat.ts). There is no separate build step — files are picked
-up at request time (cached per warm serverless instance), so a normal deploy is enough to pick up
-edits made here.
+`api/_lib/userManual.ts` builds what Edie reads on each message, for the system prompt sent to the
+AI in [`api/focus-chat.ts`](../../api/focus-chat.ts):
+
+- **On every page:** this README, `faq.md`, the `edie/` and `search/` modules, and a one-line index
+  of every module (the summaries in `MODULE_SUMMARIES` in `userManual.ts`).
+- **For the page Edie is open on:** that page's module in full, e.g. the Clients page gets
+  `clients/` and a case gets `case-manager/` (`PAGE_MODULES` in `userManual.ts`). Settings gets
+  `team/`.
+
+If someone asks about a module that isn't loaded, the index lets Edie say which page covers it and
+suggest asking there. **Adding a module** means adding its folder here plus an entry in
+`MODULE_SUMMARIES` and, if it has a page, in `PAGE_MODULES` (a unit test fails until you do).
+
+There is no separate build step — files are picked up at request time (cached per module per warm
+serverless instance), so a normal deploy is enough to pick up edits made here.

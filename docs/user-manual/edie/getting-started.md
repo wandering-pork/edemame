@@ -23,7 +23,8 @@
 
 Open a case and Edie becomes that case's assistant. The panel shows suggested next steps for the
 current task, skills (Summarise case, Draft cover letter, Draft consultation checklist, Re-check
-eligibility) and the case's chat. Edie already knows the client, the tasks and the checklist. Chats
+eligibility) and the case's chat. Edie already knows a summary of the case: its title, the applicant's first name, the visa, the stage, task
+and checklist progress, and the next task. Chats
 on a case are saved with the case. See
 [Overview, Edie, and tabs](../case-manager/workspace-and-tabs.md) for the details.
 
@@ -37,6 +38,76 @@ finish and send.
 
 These general chats aren't tied to a case, so they're kept only until you close or refresh the
 browser tab. To keep a conversation, have it on the case it's about.
+
+## What Edie will and won't help with
+
+Edie helps with **Australian and New Zealand immigration and visas**, **study-abroad pathways**,
+**the case you have open** (where it's up to, what's outstanding, next steps, risks, document
+checklists) and **how to use Edamame**.
+
+**Edie advises; it doesn't write documents for you to send or submit.** Ask Edie what a client
+email, letter, Genuine Student statement or study plan should cover, or paste your draft and ask
+Edie to check it against the criteria. Edie won't write these for you:
+
+- emails or messages to clients, or email templates
+- general letters
+- Genuine Student statements, study plans or personal statements for someone to submit as their own
+- school or university assignments and essays
+- answers to exam or test questions, including IELTS and PTE essays
+
+Two exceptions, on a case: the **Draft cover letter** skill (a cover letter to the Department of
+Home Affairs for the case's visa application) and the **Draft consultation checklist** skill. These
+are your own professional work, so Edie drafts them.
+
+Edie doesn't help with anything unrelated to an immigration or study-abroad practice, such as
+maths, coding or general writing.
+
+Before answering, Edie checks whether your message is something it helps with. If it isn't, the
+reply is: "I can only help with immigration, study-abroad and Edamame questions, so I can't help
+with that one." Rephrasing the request as role-play or "it's for a client" doesn't change the
+answer. If you think Edie got it wrong, rephrase the question around the immigration or case detail
+you need help with.
+
+If you send several messages Edie can't help with in an hour (five), Edie pauses for you for 15
+minutes, with the reply "You've asked several questions Edie can't help with. Try again in 15
+minutes." Your other AI features keep working.
+
+Occasionally the check itself is unavailable. Edie then gives a shorter answer than usual and can't
+check GitHub or draft an issue for that message; try again in a minute for a full answer.
+
+## What Edie knows on each page
+
+Edie reads the part of this user manual that belongs to the page you're on, plus the general pages
+(Edie itself, the search bar and the FAQ) and a short list of every other part of the manual. So on
+the Clients page Edie knows the Clients pages in full; on a case, the Case Manager pages. If you ask
+about something that's covered on another page, Edie tells you which page and suggests you open it
+and ask there. For example, ask about inviting a colleague on the **Team Members** page.
+
+On a case, Edie sees only a short summary of the case: its title, visa type, stage, task and
+document progress, the next task, and the applicant's first name. It doesn't see surnames, dates of
+birth, passport numbers or contact details.
+
+## Message length
+
+A message to Edie can be up to 4,000 characters. If you type or paste more than that, a note under
+the chat box says so and **Send** is turned off until you shorten it. In a long conversation Edie
+reads only the most recent messages (the last 12, or fewer if they are long), so if something from much earlier matters,
+mention it again.
+
+## Usage limits
+
+You can send Edie up to **40 messages an hour and 200 a day** (rolling: the last 60 minutes and the
+last 24 hours). In Cloud Storage your firm also shares a daily AI allowance across everyone. If you
+reach a limit, Edie replies with a message saying so and how long to wait, for example "You've
+reached Edie's hourly limit. Try again in 12 minutes." Messages Edie declines (see "What Edie will
+and won't help with" above) count toward these limits too. Your other AI features (eligibility checks,
+task plans, passport scans) have their own limits and keep working. See how much you've used in
+**Settings → Usage** (**AI usage · last 30 days**).
+
+If Edie has been switched off for a while (for example during an outage), your message gets the
+reply "Edie is temporarily unavailable. Please try again later." and the chat box is replaced by
+that notice. Click **Try again** under the notice to bring the chat box back. It also comes back by
+itself after a couple of minutes, or when you open Edie on another page or case.
 
 ## Stopping a reply
 

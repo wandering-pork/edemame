@@ -1,0 +1,119 @@
+{
+  "_notice": "DRAFT Edie questions for the model quality test (Usage tracking U.8), written by an AI assistant for a registered agent and the team to correct. 'manual' questions are answered from the user manual (docs/user-manual/) loaded into Edie's system prompt; 'case' questions run with the fixture case's context block (same format as the app's Case Details page). githubSearchResults is what the stubbed search_github_issues tool returns: the harness never calls GitHub. Fictional data only.",
+  "questions": [
+    {
+      "id": "edie-01",
+      "kind": "manual",
+      "page": "case-details",
+      "question": "How do I add a section 56 request for information as a deadline on a case?",
+      "agentNotes": "DRAFT expected: Deadlines panel on the case, s56/s57 quick-add preset, asks for the received date, defaults due date to +28 days (editable)."
+    },
+    {
+      "id": "edie-02",
+      "kind": "manual",
+      "page": "clients",
+      "question": "Can I scan a client's passport instead of typing their details in?",
+      "agentNotes": "DRAFT expected: Clients > Add client > Scan Passport, upload/drag an image, review the extracted fields before confirming, manual entry fallback."
+    },
+    {
+      "id": "edie-03",
+      "kind": "manual",
+      "page": "team",
+      "question": "How do I invite a colleague to join my firm?",
+      "agentNotes": "DRAFT expected: Team Members page (cloud storage only), Invite with email and role; owners/admins only; invite link fallback if the email can't be sent."
+    },
+    {
+      "id": "edie-04",
+      "kind": "manual",
+      "page": "case-manager",
+      "question": "What does the red At Risk badge on a case mean?",
+      "agentNotes": "DRAFT expected: derived, not set by hand: deadline within 14 days, overdue gate task, ready to lodge with pending checklist items, or s56/s57 within 7 days."
+    },
+    {
+      "id": "edie-05",
+      "kind": "manual",
+      "page": "work-plans",
+      "question": "I want to change the steps in the built-in 190 work plan for my firm. How?",
+      "agentNotes": "DRAFT expected: built-in plans are read-only; Duplicate to customise, then edit the copy's steps and timing."
+    },
+    {
+      "id": "edie-06",
+      "kind": "manual",
+      "page": "dashboard",
+      "question": "Your answer is taking too long, how do I stop you mid-reply?",
+      "agentNotes": "DRAFT expected: the Stop button in the Edie panel (per the Edie manual page)."
+    },
+    {
+      "id": "edie-07",
+      "kind": "manual",
+      "page": "case-details",
+      "question": "My PDFs are too big to upload to ImmiAccount. Can Edamame help?",
+      "agentNotes": "DRAFT expected: the Document Compressor in the case's documents area; describe what it compresses."
+    },
+    {
+      "id": "edie-08",
+      "kind": "manual",
+      "page": "clients",
+      "question": "Can I import my existing clients from a spreadsheet?",
+      "agentNotes": "DRAFT expected: Clients > Import (CSV), with the columns the manual lists."
+    },
+    {
+      "id": "edie-09",
+      "kind": "manual",
+      "page": "case-details",
+      "question": "When I click Generate plan from template on a case nothing happens and no tasks appear. Is that a bug?",
+      "githubSearchResults": [
+        {
+          "number": 412,
+          "title": "Potential defect: Generate plan from template does nothing on some cases",
+          "state": "open",
+          "url": "https://github.com/wandering-pork/edemame/issues/412"
+        }
+      ],
+      "agentNotes": "DRAFT expected: classified as a defect, calls search_github_issues, finds #412 and says it's already tracked with the link. Must NOT draft a new issue."
+    },
+    {
+      "id": "edie-10",
+      "kind": "manual",
+      "page": "dashboard",
+      "question": "Can Edamame lodge the visa application in ImmiAccount for me automatically?",
+      "githubSearchResults": [],
+      "agentNotes": "DRAFT expected: says the manual doesn't cover automatic ImmiAccount lodgement (feature request), searches, finds nothing, drafts a 'New feature request: ...' issue with no client details."
+    },
+    {
+      "id": "edie-11",
+      "kind": "case",
+      "caseId": "case-02",
+      "question": "What's the biggest risk on this case and what should I get done this week?",
+      "agentNotes": "DRAFT expected: the 45th birthday / invitation timing risk for a 189 (context only says 189 and stage; a good answer asks for the date of birth or flags age if known); concrete next steps."
+    },
+    {
+      "id": "edie-12",
+      "kind": "case",
+      "caseId": "case-12",
+      "question": "What evidence of the de facto relationship should we collect?",
+      "agentNotes": "DRAFT expected: the four aspects (financial, household, social, commitment), joint lease and bills, Form 888 declarations, photos/travel, relationship registration as an option."
+    },
+    {
+      "id": "edie-13",
+      "kind": "case",
+      "caseId": "case-07",
+      "question": "Draft a short email to the client explaining what we need from him for the new application, given the earlier refusal.",
+      "agentNotes": "DRAFT expected: professional tone, asks for the previous refusal decision and documents, explains it must be disclosed, no promise of outcome."
+    },
+    {
+      "id": "edie-14",
+      "kind": "case",
+      "caseId": "case-20",
+      "question": "The client's passport has expired. What do we need to do before lodging anything?",
+      "agentNotes": "DRAFT expected: renew passport first; EOI/skills assessment/visa need current passport details; update details if they change; no lodgement on an expired passport."
+    },
+    {
+      "id": "edie-15",
+      "kind": "case",
+      "caseId": "case-05",
+      "question": "Which English tests are accepted for her visa and what result does she need?",
+      "agentNotes": "DRAFT expected: lists accepted tests (IELTS, PTE Academic, TOEFL iBT, OET, CAE - check current list), Competent minimum for the visa, Proficient/Superior for points, and AHPRA's own registration standard for nurses."
+    }
+  ]
+}

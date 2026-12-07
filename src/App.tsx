@@ -15,6 +15,9 @@ import { Clients } from './pages/Clients';
 import { VisaAdvisor } from './pages/VisaAdvisor';
 import { openCaseFromAdvisor, OpenCaseParams, OpenCaseOutcome } from './lib/openCaseFromAdvisor';
 import { generateTasksFromCase } from './services/geminiService';
+import { flushUsageEvents, setUsageTrackingOptOut, track, trackAppOpened, trackPageView } from './services/usageTracking';
+import { pageForPath } from './lib/pageViews';
+import { PrivacyNoticeBanner } from './components/PrivacyNoticeBanner';
 import { Templates } from './pages/Templates';
 import Configuration from './pages/Configuration';
 import { Settings } from './pages/Settings';
@@ -77,6 +80,15 @@ const AppShell: React.FC = () => {
   const { firm, teamMembers: firmTeamMembers, lostAccessNotice, dismissLostAccessNotice } = useFirm();
   // Safe: AppShell is only ever rendered inside ProtectedRoute, once a profile exists.
   const currentUserId = user!.id;
+
+  // Usage tracking (no-op unless VITE_USAGE_TRACKING_ENABLED): honour Settings -> Privacy's
+  // "Share usage counts" switch, then record which app area each navigation lands on (the area
+  // only, never the URL: see lib/pageViews.ts). Opt-out is applied first so a page view on load
+  // isn't queued for someone who switched it off.
+  const location = useLocation();
+  const trackingOptOut = profile?.usageTrackingOptOut ?? false;
+  useEffect(() => { setUsageTrackingOptOut(trackingOptOut); }, [trackingOptOut]);
+  useEffect(() => { trackPageView(pageForPath(location.pathname)); }, [location.pathname, trackingOptOut]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -207,6 +219,16 @@ const AppShell: React.FC = () => {
         setNotifications(notifs);
         setActivity(activityEvents);
         setDeadlines(deadlineRecords);
+
+        // Usage tracking U.4 (no-op unless VITE_USAGE_TRACKING_ENABLED): once per user per day.
+        // Counts only in local mode, where the server has no other way to see them; documents
+        // have no getAll(), so files_total is left out rather than fetched per case.
+        trackAppOpened(
+          currentUserId,
+          storageMode === 'local'
+            ? { cases_total: cs.length, cases_open: cs.filter(c => !isCaseClosed(c)).length, clients_total: cl.length }
+            : undefined,
+        );
       } catch (err) {
         console.error('Failed to load data from repositories:', err);
         if (!cancelled) {
@@ -428,6 +450,9 @@ const AppShell: React.FC = () => {
         subjectId: updated.id,
         summary: `Case "${updated.title}" moved from ${CASE_STAGE_LABELS[prev.stage]} to ${CASE_STAGE_LABELS[updated.stage]}.`,
       });
+    }
+    if (prev && prev.stage !== 'closed' && updated.stage === 'closed') {
+      track('case_closed', { caseId: updated.id, outcome: updated.outcome });
     }
     if (prev && shouldNotifyAssignment(prev.caseOwner, updated.caseOwner, currentUserId)) {
       notifyAssignment('case', updated.id);
@@ -735,6 +760,7 @@ const AppShell: React.FC = () => {
     }
     const visaSubclass = caseWithOwner.visaSubclass ?? templates.find(t => t.id === caseWithOwner.templateId)?.visaSubclass;
     pushUsageEvent({ type: 'case_created', metadata: { visaSubclass, templateId: caseWithOwner.templateId } });
+    track('case_opened', { caseId: caseWithOwner.id, visaSubclass, templateId: caseWithOwner.templateId });
 
     // Case creation with an explicit owner/assignee is another "assignment
     // changed to someone else" moment — see Step 1 · 1G.7's plan. Only the
@@ -891,6 +917,7 @@ const AppShell: React.FC = () => {
     await repos.clients.create(client);
     setClients(prev => [...prev, client]);
     pushUsageEvent({ type: 'client_created' });
+    track('client_created');
   }, [repos, pushUsageEvent]);
 
   const handleEligibilityChecked = useCallback((usage: { promptTokens: number; candidatesTokens: number; totalTokens: number; estimatedCostUsd: number }) => {
@@ -951,6 +978,7 @@ const AppShell: React.FC = () => {
             onMoveTaskDate={handleMoveTaskDate}
           />
           <PendingInvitationsBanner />
+          <PrivacyNoticeBanner />
           {lostAccessNotice && (
             <div className="mx-4 mt-4 flex items-start justify-between gap-3 rounded-xl border border-ink/15 bg-paper-2 px-4 py-3 text-sm text-ink-soft dark:border-plate-ink/20 dark:bg-plate-card dark:text-plate-ink-soft">
               <span>{lostAccessNotice}</span>
@@ -1263,6 +1291,7 @@ const StorageGate: React.FC = () => {
 
   const handleOnboardingComplete = async (mode: StorageMode) => {
     await completeOnboarding(mode);
+    track('storage_mode_set', { to: mode });
   };
 
   // Escape hatch for the "cloud isn't configured" dead end below: cloud is
@@ -1275,6 +1304,8 @@ const StorageGate: React.FC = () => {
     setSwitchingToLocal(true);
     try {
       await updateProfile({ storageMode: 'local' });
+      track('storage_mode_set', { from: 'cloud', to: 'local' });
+      await flushUsageEvents();
       window.location.reload();
     } catch {
       setSwitchingToLocal(false);
@@ -1392,6 +1423,8 @@ const AppRoutes: React.FC = () => {
           around by the "signed-in users get sent to /dashboard" rule above or the
           onboarding/firm gates further down the tree before the form ever shows. */}
       <Route path="/reset-password" element={<ResetPassword />} />
+      {/* Public privacy policy (docs/plans/privacy-notice.md): readable signed in or out. */}
+      <Route path="/privacy" element={<React.Suspense fallback={null}><Privacy /></React.Suspense>} />
       <Route element={<ProtectedRoute />}>
         {/* Accepting a firm invite needs a session but not a resolved profile/firm — see pages/InviteAccept.tsx. ProtectedRoute already redirects a signed-out visitor to /login and back here (location.state.from), via LandingPage's own sign-in flow. */}
         <Route path="/invite/:token" element={
@@ -1415,12 +1448,28 @@ const AppRoutes: React.FC = () => {
   );
 };
 
+// The read-only admin console (docs/plans/admin-console.md). Deliberately outside AuthProvider
+// and the app shell: it has its own shared-login session (api/_lib/adminAuth.ts), never touches
+// the customer's Supabase session, and is linked from nowhere in the app. Lazy-loaded so it adds
+// nothing to the customer bundle.
+const AdminConsole = React.lazy(() => import('./pages/admin/AdminConsole'));
+const Privacy = React.lazy(() => import('./pages/Privacy'));
+
 const App: React.FC = () => {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
+      <Routes>
+        <Route path="/admin/*" element={
+          <React.Suspense fallback={null}>
+            <AdminConsole />
+          </React.Suspense>
+        } />
+        <Route path="*" element={
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        } />
+      </Routes>
     </BrowserRouter>
   );
 };

@@ -110,9 +110,11 @@ export function suggestQuickActions(
     actions.push({
       id: 'chase',
       label: currentTask.status === 'waiting_client' ? 'Chase client' : 'Follow up',
-      detail: `Draft a follow-up email · ${TASK_STATUS_LABELS[currentTask.status]}`,
+      detail: `What to say in a follow-up · ${TASK_STATUS_LABELS[currentTask.status]}`,
       kind: 'agent',
-      prompt: `Draft a short, polite follow-up email to ${clientName} about "${currentTask.title}", which we're still waiting on.`,
+      // Edie advises rather than writes client emails (Edie guardrails E3, Decision 3), so this asks
+      // what the follow-up should cover, not for the email itself.
+      prompt: `What should a short, polite follow-up to ${clientName} about "${currentTask.title}" cover? We're still waiting on it.`,
     });
   }
 
@@ -121,9 +123,9 @@ export function suggestQuickActions(
     actions.push({
       id: 'request-docs',
       label: pending.length === 1 ? 'Request 1 missing document' : `Request ${pending.length} missing documents`,
-      detail: `Draft email to client · ${pending.length} outstanding`,
+      detail: `What to ask the client for · ${pending.length} outstanding`,
       kind: 'agent',
-      prompt: `Draft an email to ${clientName} requesting these outstanding documents:\n${list}`,
+      prompt: `What should my request to ${clientName} for these outstanding documents cover, and what should each one show?\n${list}`,
     });
   }
 

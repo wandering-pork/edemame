@@ -53,6 +53,8 @@ function readDevProfile(userId: string): Profile | null {
     edieOpen: profile.edieOpen ?? false,
     edieHintSeen: profile.edieHintSeen ?? false,
     currentFirmId: null,
+    usageTrackingOptOut: profile.usageTrackingOptOut ?? false,
+    privacyNoticeSeenVersion: profile.privacyNoticeSeenVersion ?? 0,
   };
 }
 
@@ -76,6 +78,8 @@ function defaultDevProfile(userId: string, storageMode: StorageMode): Profile {
     linkedFolderName: null,
     linkedAt: null,
     currentFirmId: null,
+    usageTrackingOptOut: false,
+    privacyNoticeSeenVersion: 0,
   };
 }
 
@@ -130,6 +134,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         linkedFolderName: update.linkedFolderName !== undefined ? update.linkedFolderName : current.linkedFolderName,
         linkedAt: update.linkedAt !== undefined ? update.linkedAt : current.linkedAt,
         currentFirmId: null,
+        usageTrackingOptOut: update.usageTrackingOptOut !== undefined ? update.usageTrackingOptOut : current.usageTrackingOptOut,
+        privacyNoticeSeenVersion: update.privacyNoticeSeenVersion !== undefined ? update.privacyNoticeSeenVersion : current.privacyNoticeSeenVersion,
       };
       saveDevProfile(updated);
       setProfile(updated);
