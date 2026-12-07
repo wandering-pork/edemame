@@ -4,9 +4,11 @@ import { searchGithubIssues } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
 import {
   AI_BUSY_MESSAGE, AiStreamTimeout, aiDeadline, aiFailure, isAiConfigured, stream, trackAiCall,
-  type AiCallTracker, type AiMessage, type AiPart, type AiTool, type AiToolCall,
+  type AiCallTracker, type AiMessage, type AiPart, type AiToolCall,
 } from "./_lib/ai";
-import { MAX_ISSUES_PER_SESSION, buildContextBlock, buildSystemPrompt, withContextBlock } from "./_lib/focusChatPrompt";
+import {
+  EDIE_TOOLS as tools, MAX_ISSUES_PER_SESSION, MAX_TOOL_TURNS, buildContextBlock, buildSystemPrompt, withContextBlock,
+} from "./_lib/focusChatPrompt";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -22,54 +24,9 @@ interface VercelResponse extends ServerResponse {
 // MAX_ISSUES_PER_SESSION (the per-session cap on issues the agent will *offer* to file -- a UX
 // nicety, not a security control) lives in api/_lib/focusChatPrompt.ts with the prompt it steers.
 
-// Safety valve on the search -> draft function-calling loop so a confused
-// model can't spin forever burning AI calls on one chat turn.
-const MAX_TOOL_TURNS = 4;
-
-// ---------------------------------------------------------------------------
-// Function-calling tool declarations. The model decides for itself (per the
-// system prompt) when a chat turn looks like a defect or feature request rather
-// than a normal product question, and calls these tools accordingly. The
-// backend executes them; `draft_github_issue` never results in an actual GitHub
-// write here — filing only happens from the separate, user-confirmed
-// api/file-github-issue.ts endpoint.
-// ---------------------------------------------------------------------------
-const tools: AiTool[] = [
-  {
-    name: "search_github_issues",
-    description:
-      "Search existing GitHub issues in this project's repo for a possible duplicate of the defect or feature request the user just described. Call this BEFORE drafting a new issue, using a few keywords from the user's description.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: {
-          type: "string",
-          description: "Short keyword search query describing the defect or feature (e.g. 'passport scanner crash upload').",
-        },
-      },
-      required: ["query"],
-    },
-  },
-  {
-    name: "draft_github_issue",
-    description:
-      "Draft a new GitHub issue for a defect or feature request that was NOT found by search_github_issues. This does not file the issue — it only prepares a draft for the user to review and confirm.",
-    parameters: {
-      type: "object",
-      properties: {
-        title: {
-          type: "string",
-          description: "Issue title, formatted as 'Potential defect: [summary]' or 'New feature request: [summary]'.",
-        },
-        body: {
-          type: "string",
-          description: "Issue body in markdown: what the user described, why it looks like a defect/feature gap against the User Manual, and any relevant case-context details (no client-identifying details).",
-        },
-      },
-      required: ["title", "body"],
-    },
-  },
-];
+// MAX_TOOL_TURNS (the safety valve on the search -> draft loop) and the function-calling tool
+// declarations (`EDIE_TOOLS`) live in api/_lib/focusChatPrompt.ts too, shared with the model quality
+// test (scripts/ai-eval/).
 
 /** Thrown when the AI call didn't succeed, carrying its status so the handler can answer properly. */
 class AiCallError extends Error {
@@ -267,7 +224,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         console.log(`[focus-chat] GitHub search: ${msSince(searchStart)}ms`);
         conversation.push({
           role: "tool",
-          parts: [{ type: "tool_result", name, result: { results } }],
+          parts: [{ type: "tool_result", id: functionCall.id, name, result: { results } }],
         });
         continue;
       }

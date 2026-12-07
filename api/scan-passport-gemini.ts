@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
 import { aiFailure, generate, isAiConfigured, trackAiCall } from "./_lib/ai";
+import { PASSPORT_SCAN_PROMPT, passportFields } from "./_lib/passportPrompt";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -35,19 +36,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: "API key not configured" });
   }
 
-  const prompt = `Analyze this passport image and extract the following information. Return your response as a JSON object with these exact fields:
-
-{
-  "firstName": "first name or given names from the passport",
-  "lastName": "surname or family name from the passport",
-  "dateOfBirth": "date of birth in YYYY-MM-DD format",
-  "nationality": "country name",
-  "passportNumber": "passport number",
-  "expiryDate": "expiration date in YYYY-MM-DD format",
-  "gender": "Male/Female/Other"
-}
-
-Use empty string for fields you cannot read. Return ONLY the JSON object.`;
+  const prompt = PASSPORT_SCAN_PROMPT;
 
   // One `ai_call` ledger event per request (U.3), written before the response is sent: see
   // api/_lib/logAiCall.ts for why. Token counts and ids only: never the image or what was read
@@ -101,15 +90,7 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
       }
     }
 
-    const fields = {
-      firstName: String(extractedData.firstName || "").trim(),
-      lastName: String(extractedData.lastName || "").trim(),
-      dateOfBirth: String(extractedData.dateOfBirth || "").trim(),
-      nationality: String(extractedData.nationality || "").trim(),
-      passportNumber: String(extractedData.passportNumber || "").trim(),
-      expiryDate: String(extractedData.expiryDate || "").trim(),
-      gender: String(extractedData.gender || "").trim(),
-    };
+    const fields = passportFields(extractedData);
     await aiCall.finish(true);
 
     const hasData =

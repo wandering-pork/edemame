@@ -7,12 +7,63 @@
 // left) go in a short `<context>` block at the start of the conversation instead -- see
 // buildContextBlock() and withContextBlock().
 
+import type { AiTool } from "./ai/types";
+
 // Per-session cap on how many issues the agent will *offer* to file from a single Focus Mode
 // conversation. This only steers the model's own behaviour, and the `issuesFiledInSession` count
 // it's computed from is client-supplied -- it is NOT a security control. The real,
 // server-enforced per-user daily cap lives in api/file-github-issue.ts, backed by the
 // `agent_issue_filings` table, since that's the endpoint with the actual side effect.
 export const MAX_ISSUES_PER_SESSION = 3;
+
+// Safety valve on the search -> draft function-calling loop so a confused
+// model can't spin forever burning AI calls on one chat turn.
+export const MAX_TOOL_TURNS = 4;
+
+// ---------------------------------------------------------------------------
+// Function-calling tool declarations. The model decides for itself (per the
+// system prompt) when a chat turn looks like a defect or feature request rather
+// than a normal product question, and calls these tools accordingly. The
+// backend executes them; `draft_github_issue` never results in an actual GitHub
+// write here — filing only happens from the separate, user-confirmed
+// api/file-github-issue.ts endpoint.
+// ---------------------------------------------------------------------------
+export const EDIE_TOOLS: AiTool[] = [
+  {
+    name: "search_github_issues",
+    description:
+      "Search existing GitHub issues in this project's repo for a possible duplicate of the defect or feature request the user just described. Call this BEFORE drafting a new issue, using a few keywords from the user's description.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Short keyword search query describing the defect or feature (e.g. 'passport scanner crash upload').",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "draft_github_issue",
+    description:
+      "Draft a new GitHub issue for a defect or feature request that was NOT found by search_github_issues. This does not file the issue — it only prepares a draft for the user to review and confirm.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: {
+          type: "string",
+          description: "Issue title, formatted as 'Potential defect: [summary]' or 'New feature request: [summary]'.",
+        },
+        body: {
+          type: "string",
+          description: "Issue body in markdown: what the user described, why it looks like a defect/feature gap against the User Manual, and any relevant case-context details (no client-identifying details).",
+        },
+      },
+      required: ["title", "body"],
+    },
+  },
+];
 
 /** The system instruction. Depends only on the user manual, so it's the same for every request. */
 export function buildSystemPrompt(userManualContext: string): string {
