@@ -138,6 +138,9 @@ export async function generate(req: AiRequest): Promise<AiResult> {
  * `ok: false`, no events). Retries and the fallback only happen before that point. Usage seen in
  * the stream is recorded as it arrives, so a Stop still logs what was reported. With
  * `log: { userId }` the event is written when `events()` finishes (or immediately on failure).
+ * So a caller using `log: { userId }` must always read `events()` to the end or stop it (break,
+ * or call `return()`): a stream that's never read is never written to the ledger. Endpoints pass
+ * their turn's tracker instead and finish it themselves, which doesn't have this catch.
  */
 export async function stream(req: AiRequest): Promise<AiStream> {
   const { tracker, owned } = trackerFor(req);

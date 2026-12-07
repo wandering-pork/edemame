@@ -74,9 +74,10 @@ Local-mode figures are labelled "self-reported" throughout.
   to `/api/admin`, but a script on the origin could still call the admin API while an admin is signed
   in on that browser. SameSite=Strict blocks cross-site requests, not same-origin ones.
 - **Discoverable URL.** `/admin` is guessable; noindex keeps it out of search, not out of reach. The
-  login is the only gate. There's no server-side rate limit beyond the ~500ms failure delay (a 16+
-  character random password makes guessing impractical; a Vercel Firewall rate-limit or IP allow-list
-  rule on `/api/admin/login` would add more).
+  login is the only gate. Since 9 Dec 2026 sign-ins are limited to 10 per IP and 50 overall per
+  15 minutes, on top of the ~500ms failure delay. The overall cap means a flood of guesses can lock the
+  owners out for 15 minutes; with a 16+ character random password that's the better side of the trade.
+  A Vercel Firewall rule or IP allow-list on `/api/admin/login` would add more.
 - **Service role in the read path.** The endpoints read with the service role, but only through the
   five report functions, which return aggregates.
 
@@ -117,6 +118,11 @@ Privacy) send nothing; see `docs/plans/privacy-notice.md`.
 - Rejected defaults: eight equal stat tiles, uppercase tracked labels, monospace numbers, a card around
   everything, hover-only charts. Every chart has axis labels and a screen-reader table.
 - Real URLs per screen (`/admin/people`, `/admin/accounts/firm/<id>`...), so refresh and Back work.
+
+**Code review fixes** (`20261209000100_admin_review_fixes.sql`, applied 9 Dec 2026): keyset paging on
+`(occurred_at, event_id)` for the feed; a null-on-error cast for legacy text dates; and a sign-in attempt
+limit (10 per IP, 50 overall, per 15 minutes, recorded before the password check so parallel guesses
+count; IPs stored hashed for a day).
 
 **Screens:** Overview (active people, signed up, cases, AI spend; the setup path; latest activity),
 People (search, segments: everyone / active / no case yet / email not confirmed), Activity (7/30/90

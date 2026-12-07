@@ -106,7 +106,8 @@ task plans, passport scans) have their own limits and keep working. See how much
 
 If Edie has been switched off for a while (for example during an outage), your message gets the
 reply "Edie is temporarily unavailable. Please try again later." and the chat box is replaced by
-that notice. Reopen Edie later to try again.
+that notice. Click **Try again** under the notice to bring the chat box back. It also comes back by
+itself after a couple of minutes, or when you open Edie on another page or case.
 
 ## Stopping a reply
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   accountContext,
+  recentAppEventCount,
   buildLedgerRow,
   clearAccountContextCache,
   DEFAULT_ACCOUNT_CONTEXT,
@@ -123,6 +124,17 @@ describe('accountContext', () => {
     expect(rest).toHaveBeenCalledTimes(1);
   });
 
+  it('fresh skips the cache, so an opt-out applies straight away', async () => {
+    const rest = vi.fn<RestFn>()
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM }]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM, usage_tracking_opt_out: true }]), { status: 200 }));
+    expect((await accountContext(USER, { rest })).trackingOptOut).toBe(false);
+    expect((await accountContext(USER, { rest }, { fresh: true })).trackingOptOut).toBe(true);
+    // ...and refreshes the cache for everyone else.
+    expect((await accountContext(USER, { rest })).trackingOptOut).toBe(true);
+    expect(rest).toHaveBeenCalledTimes(2);
+  });
+
   it('defaults to local with no firm when there is no profile row', async () => {
     const rest = vi.fn<RestFn>(async () => new Response('[]', { status: 200 }));
     expect(await accountContext(USER, { rest })).toEqual(DEFAULT_ACCOUNT_CONTEXT);
@@ -140,5 +152,23 @@ describe('accountContext', () => {
     const rest = vi.fn<RestFn>(async () =>
       new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM }]), { status: 200 }));
     expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
+  });
+});
+
+describe('recentAppEventCount', () => {
+  const NOW_MS = Date.parse('2026-12-07T10:00:00Z');
+  it('counts app events from the last 24 hours with a HEAD request', async () => {
+    const rest = vi.fn<RestFn>(async () => new Response(null, { status: 206, headers: { 'content-range': '0-0/57' } }));
+    expect(await recentAppEventCount(USER, NOW_MS, { rest })).toBe(57);
+    const [path, opts] = rest.mock.calls[0];
+    expect(path).toContain(`user_id=eq.${USER}`);
+    expect(path).toContain('type=neq.ai_call');
+    expect(path).toContain(encodeURIComponent('2026-12-06T10:00:00.000Z'));
+    expect(opts).toMatchObject({ method: 'HEAD', headers: { Prefer: 'count=exact' } });
+  });
+
+  it('returns null when the count cannot be read', async () => {
+    expect(await recentAppEventCount(USER, NOW_MS, { rest: vi.fn<RestFn>(async () => new Response('x', { status: 500 })) })).toBeNull();
+    expect(await recentAppEventCount(USER, NOW_MS, { rest: vi.fn<RestFn>(async () => { throw new Error('down'); }) })).toBeNull();
   });
 });

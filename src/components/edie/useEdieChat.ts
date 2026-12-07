@@ -46,10 +46,17 @@ export interface EdieChat {
   /**
    * Set once the server says Edie is switched off (503 `ai_disabled`, the AI_ENABLED / EDIE_ENABLED
    * kill switches): the message to show in place of the chat box. Null while Edie is available.
-   * The browser can't know in advance, so it's only set after the first refused message.
+   * The browser can't know in advance, so it's only set after the first refused message. It
+   * clears on its own after UNAVAILABLE_NOTICE_MS, when Edie answers again, when the chat moves to
+   * another case or page, or via `dismissUnavailableNotice` (the notice's Try again button).
    */
   unavailableNotice: string | null;
+  /** Brings the chat box back so the person can try again. */
+  dismissUnavailableNotice: () => void;
 }
+
+/** How long the "Edie is switched off" notice replaces the chat box before it's offered again. */
+export const UNAVAILABLE_NOTICE_MS = 2 * 60 * 1000;
 
 /**
  * Edie's chat: conversations, sending to `/api/focus-chat`, and the agentic
@@ -72,6 +79,14 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
   // The reply being written, so Stop (or leaving the page) can cancel it.
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
+  const dismissUnavailableNotice = useCallback(() => setUnavailableNotice(null), []);
+  // The switch may be turned back on at any time, so the notice never stays for good.
+  useEffect(() => {
+    if (!unavailableNotice) return;
+    const t = setTimeout(() => setUnavailableNotice(null), UNAVAILABLE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [unavailableNotice]);
+  useEffect(() => { setUnavailableNotice(null); }, [scopeKey]);
 
   // Callers pass fresh closures every render; read them through refs so the
   // handlers below don't go stale and don't need them as dependencies.
@@ -385,5 +400,6 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
     cancelIssueDraft,
     chatEndRef,
     unavailableNotice,
+    dismissUnavailableNotice,
   };
 }

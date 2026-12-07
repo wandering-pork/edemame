@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
-import { accountContext, recordEvent, TRACKED_PAGES, type LedgerEventInput } from "./_lib/ledger";
+import { accountContext, MAX_APP_EVENTS_PER_DAY, recentAppEventCount, recordEvent, TRACKED_PAGES, type LedgerEventInput } from "./_lib/ledger";
 
 const TRACKED_PAGES_SET = new Set<string>(TRACKED_PAGES);
 
@@ -24,7 +24,10 @@ interface VercelResponse extends ServerResponse {
 // What the server decides, never the body (ground rule 2):
 // - user_id comes from the verified session; firm_id and storage_mode from accountContext().
 //   Any user/firm/storage fields in the body are ignored (never read).
-// - occurred_at is clamped to [now - 24h, now]; missing/unparseable → now.
+// - occurred_at is clamped to [now - 24h, now]; missing/unparseable → now. (Clamped rather than
+//   dropped: the browser flushes within seconds, so an old time is almost always a wrong clock.)
+// - At most MAX_APP_EVENTS_PER_DAY app events per user per 24h (ledger.ts); past it, 429.
+// - `accepted` is the number actually written.
 // - Types outside TRACKABLE_TYPES are dropped. `ai_call` is server-only (U.3) and is never
 //   accepted from the browser.
 // - Metadata keys are stripped to the ledger's per-type allow-list by recordEvent(); on top of
@@ -105,7 +108,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const { userId } = auth;
-    const context = await accountContext(userId);
+    // fresh: an opt-out in Settings must apply to the very next batch, not after the cache expires.
+    const context = await accountContext(userId, {}, { fresh: true });
     if (context.trackingOptOut) {
       return res.status(202).json({ accepted: 0, optedOut: true });
     }
@@ -147,8 +151,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // recordEvent never throws; a failed insert is logged there and doesn't fail the request.
-    await Promise.all(toRecord.map(evt => recordEvent(evt)));
-    return res.status(202).json({ accepted: toRecord.length });
+    // Volume cap: a runaway client (or someone scripting the endpoint) can't flood the ledger.
+    // Fails open if the count can't be read.
+    if (toRecord.length > 0) {
+      const recent = await recentAppEventCount(userId, now);
+      if (recent !== null && recent + toRecord.length > MAX_APP_EVENTS_PER_DAY) {
+        return res.status(429).json({ error: "Too many usage events", accepted: 0 });
+      }
+    }
+
+    const written = await Promise.all(toRecord.map(evt => recordEvent(evt)));
+    return res.status(202).json({ accepted: written.filter(Boolean).length });
   } catch (err) {
     console.error("track error:", err);
     return res.status(500).json({ error: "Could not record usage events" });

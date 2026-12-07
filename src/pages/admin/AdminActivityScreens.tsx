@@ -170,7 +170,7 @@ export const PagedActivityFeed: React.FC<{ kind?: AccountKind; id?: string; page
     setOlderLoading(true);
     setOlderError('');
     try {
-      const next = await adminApi.activity({ limit: pageSize, before: last.occurred_at, kind, id });
+      const next = await adminApi.activity({ limit: pageSize, before: last.occurred_at, beforeId: last.event_id, kind, id });
       setOlder((prev) => [...prev, ...next]);
       if (next.length < pageSize) setExhausted(true);
     } catch (err) {

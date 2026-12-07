@@ -185,7 +185,9 @@ export interface AdminEngagement {
 
 export interface AdminActivityQuery {
   limit?: number;
+  /** The last row's occurred_at and event_id, exactly as returned, to page backwards. */
   before?: string | null;
+  beforeId?: string | null;
   kind?: AccountKind;
   id?: string;
 }
@@ -240,8 +242,15 @@ export const adminApi = {
   overview: (month: string) => get<AdminOverview>(`overview?month=${encodeURIComponent(month)}`),
   accounts: (month: string) => get<AdminAccountRow[]>(`accounts?month=${encodeURIComponent(month)}`),
   accountsCsvUrl: (month: string) => `/api/admin/accounts?format=csv&month=${encodeURIComponent(month)}`,
-  account: (kind: AccountKind, id: string) =>
-    get<AdminAccountDetail | null>(`account?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`),
+  /** Null when there's no such account (the endpoint's 404), e.g. a deleted firm. */
+  account: async (kind: AccountKind, id: string): Promise<AdminAccountDetail | null> => {
+    try {
+      return await get<AdminAccountDetail>(`account?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
   aiCosts: (from: string, to: string) =>
     get<AdminAiCosts>(`ai-costs?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   alerts: () => get<AdminAlert[]>('alerts'),
@@ -257,6 +266,7 @@ export const adminApi = {
     const q = new URLSearchParams();
     if (query.limit) q.set('limit', String(query.limit));
     if (query.before) q.set('before', query.before);
+    if (query.before && query.beforeId) q.set('before_id', query.beforeId);
     if (query.kind && query.id) {
       q.set('kind', query.kind);
       q.set('id', query.id);

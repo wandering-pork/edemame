@@ -209,10 +209,12 @@ describe('report RPC arguments', () => {
   it('activity defaults to 50 newest, pages with before, and scopes to an account', async () => {
     const rest = okJson([]);
     await createAdminActivityHandler(deps(rest))(req(), mockRes());
-    expect(rest).toHaveBeenLastCalledWith('rpc/admin_activity', { method: 'POST', body: { p_limit: 50, p_before: null, p_kind: null, p_id: null } });
-    await createAdminActivityHandler(deps(rest))(req({ limit: '20', before: '2026-12-06T10:00:00Z', kind: 'firm', id: FIRM_ID }), mockRes());
-    expect(rest).toHaveBeenLastCalledWith('rpc/admin_activity', { method: 'POST', body: { p_limit: 20, p_before: '2026-12-06T10:00:00.000Z', p_kind: 'firm', p_id: FIRM_ID } });
-    for (const query of [{ limit: '0' }, { limit: '500' }, { before: 'later' }, { kind: 'firm' }, { kind: 'team', id: FIRM_ID }]) {
+    expect(rest).toHaveBeenLastCalledWith('rpc/admin_activity', { method: 'POST', body: { p_limit: 50, p_before: null, p_before_id: null, p_kind: null, p_id: null } });
+    // `before` goes through untouched, microseconds included, with the last row's id as tiebreak.
+    const before = '2026-12-06T10:00:00.123456+00:00';
+    await createAdminActivityHandler(deps(rest))(req({ limit: '20', before, before_id: 'u1:e9', kind: 'firm', id: FIRM_ID }), mockRes());
+    expect(rest).toHaveBeenLastCalledWith('rpc/admin_activity', { method: 'POST', body: { p_limit: 20, p_before: before, p_before_id: 'u1:e9', p_kind: 'firm', p_id: FIRM_ID } });
+    for (const query of [{ limit: '0' }, { limit: '500' }, { before: 'later' }, { before_id: 'u1:e9' }, { kind: 'firm' }, { kind: 'team', id: FIRM_ID }]) {
       const r = okJson({});
       const res = mockRes();
       await createAdminActivityHandler(deps(r))(req(query), res);

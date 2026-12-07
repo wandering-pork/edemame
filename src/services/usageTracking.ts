@@ -214,6 +214,9 @@ export function trackAppOpened(userId: string, counts?: AppOpenedCounts): void {
 export function trackPageView(page: TrackedPage | null): void {
   try {
     if (!page || page === lastPage) return;
+    // Only remember a page that was actually queued: while tracking is off nothing is sent, so
+    // turning it back on records the page the person is on.
+    if (!isUsageTrackingEnabled()) return;
     lastPage = page;
     track('page_viewed', { page });
   } catch {

@@ -2115,6 +2115,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
           onConfirmIssueDraft={chat.confirmIssueDraft}
           onCancelIssueDraft={chat.cancelIssueDraft}
           unavailableNotice={chat.unavailableNotice}
+          onDismissUnavailable={chat.dismissUnavailableNotice}
         />,
         edie.panelEl,
       )}

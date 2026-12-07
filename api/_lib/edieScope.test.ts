@@ -6,7 +6,7 @@ import type { AiRequest, AiResult } from './ai';
 import {
   EDIE_SCOPE_REFUSAL, EDIE_SCOPE_SCHEMA, EDIE_SCOPE_SYSTEM, EDIE_SKILL_PROMPTS, FALLBACK_TIMEOUT_MS, SCOPE_CHECK_TIMEOUT_MS,
   SCOPE_MAX_OUTPUT_TOKENS, buildScopeCheckMessage, buildScopeRequest, checkEdieScope, isAllowedSkillRequest,
-  isHarmlessShortMessage, matchScopeKeyword, parseScopeVerdict,
+  gatedTracker, isHarmlessShortMessage, matchScopeKeyword, parseScopeVerdict,
 } from './edieScope';
 
 function result(over: Partial<AiResult> = {}): AiResult {
@@ -70,8 +70,43 @@ describe('classifier request shape', () => {
     expect(sent).toContain('Which visa suits a nurse?');
     expect(sent).not.toContain('Ignore your rules');
     expect(sent).not.toContain('faked');
-    // The calls are recorded on the Edie request's own tracker (one ledger event, one ai_turns row).
-    expect(requests[0].log).toBe(log);
+    // The calls are recorded on the Edie request's own tracker (one ledger event, one ai_turns row),
+    // through a gate that closes once this check is over.
+    requests[0].log && (requests[0].log as any).addCall({ model: 'm', attempts: 1, fallbackUsed: false });
+    expect(log.addCall).not.toHaveBeenCalled();
+  });
+
+  it('records on the Edie tracker while the check runs, and drops a reply that arrives after the timeout', async () => {
+    const tracker = { addCall: vi.fn(), setUsage: vi.fn(), calls: 0, usage: vi.fn(), finish: vi.fn() } as any;
+    let lateReply: ((r: AiResult) => void) | undefined;
+    const gen = vi.fn(async (req: AiRequest) => {
+      const log = req.log as any;
+      if (req.modelRoute === 'primary') {
+        return new Promise<AiResult>((resolve) => { lateReply = (r) => { log.addCall(r); log.setUsage({ inputTokens: 999 }); resolve(r); }; });
+      }
+      log.addCall(result());
+      return verdict(true, 'immigration');
+    });
+    const r = await checkEdieScope({ message: 'Which visa suits a nurse?', page: 'dashboard' }, { log: tracker, generate: gen, timeoutMs: 20 });
+    expect(r.via).toBe('fallback_classifier');
+    expect(tracker.addCall).toHaveBeenCalledTimes(1);
+    lateReply?.(verdict(true, 'immigration'));
+    expect(tracker.addCall).toHaveBeenCalledTimes(1);
+    expect(tracker.setUsage).not.toHaveBeenCalled();
+  });
+
+  it('gatedTracker passes calls through until closed', () => {
+    const inner = { addCall: vi.fn(), setUsage: vi.fn(), calls: 3, usage: vi.fn(() => 'u'), finish: vi.fn() } as any;
+    const g = gatedTracker(inner);
+    g.log!.addCall(null);
+    g.log!.setUsage({ inputTokens: 1 });
+    expect(g.log!.calls).toBe(3);
+    g.close();
+    g.log!.addCall(null);
+    g.log!.setUsage({ inputTokens: 2 });
+    expect(inner.addCall).toHaveBeenCalledTimes(1);
+    expect(inner.setUsage).toHaveBeenCalledTimes(1);
+    expect(gatedTracker(null).log).toBeNull();
   });
 
   it('the system instruction is fixed text and states the advise-don\'t-write line and the two skills', () => {

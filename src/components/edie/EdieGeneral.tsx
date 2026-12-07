@@ -64,6 +64,7 @@ export const EdieGeneral: React.FC = () => {
       onConfirmIssueDraft={chat.confirmIssueDraft}
       onCancelIssueDraft={chat.cancelIssueDraft}
       unavailableNotice={chat.unavailableNotice}
+          onDismissUnavailable={chat.dismissUnavailableNotice}
     />
   );
 };

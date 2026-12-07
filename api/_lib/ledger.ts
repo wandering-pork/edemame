@@ -252,6 +252,37 @@ export async function recordEvent(evt: LedgerEventInput, deps: LedgerDeps = {}):
   }
 }
 
+// --- Volume cap for browser-sent events ------------------------------------------------------
+
+/** At most this many app events (not ai_call) per user in any 24 hours; api/track refuses past it. */
+export const MAX_APP_EVENTS_PER_DAY = 2000;
+
+/**
+ * How many app events (everything but ai_call) this user has in the ledger from the last 24 hours.
+ * 24 hours because api/track accepts occurred_at up to 24h back, so a shorter window could be
+ * dodged by backdating. Null when the count can't be read: callers then let the batch through.
+ */
+export async function recentAppEventCount(userId: string, now: number, deps: LedgerDeps = {}): Promise<number | null> {
+  try {
+    const rest = deps.rest ?? serviceRoleRest;
+    const since = new Date(now - 24 * 3600 * 1000).toISOString();
+    const res = await rest(
+      `platform_events?user_id=eq.${encodeURIComponent(userId)}&type=neq.ai_call&occurred_at=gte.${encodeURIComponent(since)}&select=event_id`,
+      { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0' } },
+    );
+    const range = res.headers.get('content-range');
+    const total = range ? Number(range.split('/')[1]) : NaN;
+    if (!res.ok && res.status !== 206) {
+      console.error('ledger: event count failed:', res.status);
+      return null;
+    }
+    return Number.isFinite(total) ? total : null;
+  } catch (error) {
+    console.error('ledger: event count threw:', error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
+
 // --- Account context ------------------------------------------------------------------------
 
 export interface AccountContext {
@@ -281,14 +312,19 @@ export function clearAccountContextCache(): void {
 
 /**
  * The user's storage mode and current firm, read from `profiles` with the service role and cached
- * per function instance for 60s. `userId` must come from a verified session
+ * per function instance for 60s (`fresh: true` skips the cache and refreshes it: api/track uses it so
+ * a usage-counts opt-out applies straight away). `userId` must come from a verified session
  * (api/_lib/auth.ts's verifySupabaseUser), never a request body. Never throws: falls back to
  * DEFAULT_ACCOUNT_CONTEXT (not cached on a failed lookup, so the next call retries).
  */
-export async function accountContext(userId: string, deps: LedgerDeps = {}): Promise<AccountContext> {
+export async function accountContext(
+  userId: string,
+  deps: LedgerDeps = {},
+  options: { fresh?: boolean } = {},
+): Promise<AccountContext> {
   const now = Date.now();
   const hit = contextCache.get(userId);
-  if (hit && hit.expires > now) return { ...hit.value };
+  if (!options.fresh && hit && hit.expires > now) return { ...hit.value };
 
   try {
     const rest = deps.rest ?? serviceRoleRest;

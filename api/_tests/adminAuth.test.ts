@@ -24,6 +24,7 @@ vi.mock('crypto', async (importOriginal) => {
   return { ...actual, default: { ...actual, timingSafeEqual: timingSafeEqualSpy.fn }, timingSafeEqual: timingSafeEqualSpy.fn };
 });
 import { createAdminRouter, type AdminRouterDeps } from '../_lib/admin/router';
+import { callerIpHash } from '../_lib/admin/login';
 
 /** One action of the admin dispatcher, routed via req.query.action as Vercel does for api/admin.ts. */
 const adminAction = (action: string, d: AdminRouterDeps = {}) => {
@@ -136,7 +137,7 @@ describe('parseCookies', () => {
 
 describe('POST /api/admin/login', () => {
   const delay = vi.fn(async () => {});
-  const login = createAdminLoginHandler({ env: () => ENV, now: () => NOW, delay });
+  const login = createAdminLoginHandler({ env: () => ENV, now: () => NOW, delay, serviceConfigured: () => false });
 
   it('sets an HttpOnly, Secure, SameSite=Strict cookie scoped to /api/admin on success', async () => {
     const res = mockRes();
@@ -238,5 +239,59 @@ describe('requireAdmin / GET /api/admin/me', () => {
     const res = mockRes();
     expect(requireAdmin(req({ cookie: good }), res, { env: () => ({ ...ENV, ADMIN_USERNAME: undefined }), now: () => NOW })).toBeNull();
     expect(res.statusCode).toBe(503);
+  });
+});
+
+describe('admin sign-in attempt limit', () => {
+  const delay = vi.fn(async () => {});
+  const good = { username: 'test-admin', password: ENV.ADMIN_PASSWORD };
+  const post = (body: unknown, ip = '203.0.113.7') =>
+    ({ method: 'POST', body, headers: { host: 'edemame.vercel.app', 'x-forwarded-for': `${ip}, 10.0.0.1` }, query: {} });
+  const limited = (gate: unknown, rest = vi.fn(async (path: string) =>
+    new Response(JSON.stringify(path === 'rpc/admin_login_attempt' ? gate : null), { status: 200 }))) => ({
+    rest,
+    handler: createAdminLoginHandler({ env: () => ENV, now: () => NOW, delay, serviceConfigured: () => true, rest: rest as any }),
+  });
+
+  it('records the attempt with a hashed IP before checking the password, and clears it on success', async () => {
+    const { rest, handler } = limited({ allowed: true, attempt_id: 42 });
+    const res = mockRes();
+    await handler(post(good), res);
+    expect(res.statusCode).toBe(200);
+    const [path, opts] = rest.mock.calls[0] as unknown as [string, { body: { p_ip_hash: string } }];
+    expect(path).toBe('rpc/admin_login_attempt');
+    expect(opts.body.p_ip_hash).toBe(callerIpHash(post(good) as any));
+    expect(opts.body.p_ip_hash).not.toContain('203.0.113.7');
+    expect(rest).toHaveBeenLastCalledWith('rpc/admin_login_succeeded', { method: 'POST', body: { p_attempt_id: 42 } });
+  });
+
+  it('429s past the limit, even with the right password, and sets no cookie', async () => {
+    const { handler } = limited({ allowed: false, attempt_id: 43 });
+    const res = mockRes();
+    await handler(post(good), res);
+    expect(res.statusCode).toBe(429);
+    expect(res.headers['retry-after']).toBe('900');
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('a wrong password keeps its attempt on the count', async () => {
+    const { rest, handler } = limited({ allowed: true, attempt_id: 44 });
+    const res = mockRes();
+    await handler(post({ username: 'test-admin', password: 'wrong-password-0123456789' }), res);
+    expect(res.statusCode).toBe(401);
+    expect(rest).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails open when the limiter is unavailable', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handler } = limited(null, vi.fn(async () => new Response('missing', { status: 404 })));
+    const res = mockRes();
+    await handler(post(good), res);
+    expect(res.statusCode).toBe(200);
+    errorSpy.mockRestore();
+  });
+
+  it('hashes different IPs differently', () => {
+    expect(callerIpHash(post(good, '198.51.100.1') as any)).not.toBe(callerIpHash(post(good, '198.51.100.2') as any));
   });
 });

@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../_lib/auth', () => ({ verifySupabaseUser: vi.fn() }));
 vi.mock('../_lib/ledger', async importOriginal => {
   const actual = await importOriginal<typeof import('../_lib/ledger')>();
-  return { ...actual, accountContext: vi.fn(), recordEvent: vi.fn(async () => true) };
+  return { ...actual, accountContext: vi.fn(), recordEvent: vi.fn(async () => true), recentAppEventCount: vi.fn(async () => 0) };
 });
 
 import handler, { MAX_EVENTS, clampOccurredAt } from '../track';
 import { verifySupabaseUser } from '../_lib/auth';
-import { accountContext, buildLedgerRow, recordEvent, type LedgerEventInput } from '../_lib/ledger';
+import { MAX_APP_EVENTS_PER_DAY, accountContext, buildLedgerRow, recentAppEventCount, recordEvent, type LedgerEventInput } from '../_lib/ledger';
 
 const USER = '11111111-1111-1111-1111-111111111111';
 const OTHER_USER = '99999999-9999-9999-9999-999999999999';
@@ -40,6 +40,8 @@ beforeEach(() => {
   vi.mocked(verifySupabaseUser).mockResolvedValue({ userId: USER, accessToken: 't', email: null, fullName: null });
   vi.mocked(accountContext).mockResolvedValue({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
   vi.mocked(recordEvent).mockClear();
+  vi.mocked(recordEvent).mockResolvedValue(true);
+  vi.mocked(recentAppEventCount).mockResolvedValue(0);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -52,6 +54,29 @@ describe('api/track', () => {
     expect(res.statusCode).toBe(202);
     expect(res.body).toEqual({ accepted: 0, optedOut: true });
     expect(recordEvent).not.toHaveBeenCalled();
+  });
+
+  it('reads the opt-out fresh, not from the 60s cache', async () => {
+    await call({ events: [evt()] });
+    expect(accountContext).toHaveBeenCalledWith(USER, {}, { fresh: true });
+  });
+
+  it('reports only the events actually written', async () => {
+    vi.mocked(recordEvent).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const res = await call({ events: [evt(), evt({ event_id: 'e2' })] });
+    expect(res.body).toEqual({ accepted: 1 });
+  });
+
+  it('refuses a batch that would go over the daily cap, and fails open if the count is unknown', async () => {
+    vi.mocked(recentAppEventCount).mockResolvedValueOnce(MAX_APP_EVENTS_PER_DAY - 1);
+    const res = await call({ events: [evt(), evt({ event_id: 'e2' })] });
+    expect(res.statusCode).toBe(429);
+    expect(recordEvent).not.toHaveBeenCalled();
+
+    vi.mocked(recentAppEventCount).mockResolvedValueOnce(null);
+    const ok = await call({ events: [evt()] });
+    expect(ok.statusCode).toBe(202);
+    expect(ok.body).toEqual({ accepted: 1 });
   });
 
   it('records a page view for a known page and drops an unknown one', async () => {

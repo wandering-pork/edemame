@@ -241,6 +241,8 @@ interface EdiePanelProps {
   onCancelIssueDraft: (messageId: string) => void;
   /** Edie is switched off (useEdieChat's `unavailableNotice`): shown in place of the chat box. */
   unavailableNotice?: string | null;
+  /** The notice's Try again button: brings the chat box back. */
+  onDismissUnavailable?: () => void;
 }
 
 /** Suggested next steps as stacked cards (label + detail). */
@@ -300,6 +302,7 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
   onConfirmIssueDraft,
   onCancelIssueDraft,
   unavailableNotice,
+  onDismissUnavailable,
 }) => {
   const isEmpty = !activeConv || activeConv.messages.length === 0;
   // Same limit the server enforces (it answers 413 over it); said here before sending.
@@ -439,9 +442,18 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
 
       {/* Input, or the notice when Edie is switched off (503 from the AI_ENABLED / EDIE_ENABLED switches) */}
       {unavailableNotice ? (
-        <p role="status" className="px-3.5 py-3 flex-shrink-0 border-t border-ink/10 dark:border-plate-ink/15 text-[12px] leading-snug text-ink-soft dark:text-plate-ink-soft">
-          {unavailableNotice}
-        </p>
+        <div role="status" className="px-3.5 py-3 flex-shrink-0 border-t border-ink/10 dark:border-plate-ink/15 text-[12px] leading-snug text-ink-soft dark:text-plate-ink-soft">
+          <p>{unavailableNotice}</p>
+          {onDismissUnavailable && (
+            <button
+              type="button"
+              onClick={onDismissUnavailable}
+              className="mt-1.5 font-semibold text-edamame-800 dark:text-edamame-300 underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-edamame-700 rounded"
+            >
+              Try again
+            </button>
+          )}
+        </div>
       ) : (<>
       {tooLong && (
         <p id="edie-too-long" role="alert" className="px-3.5 pt-2.5 text-[11.5px] leading-snug text-red-600 dark:text-red-400 border-t border-ink/10 dark:border-plate-ink/15">

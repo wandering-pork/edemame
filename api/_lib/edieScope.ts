@@ -244,6 +244,25 @@ export function buildScopeRequest(
   };
 }
 
+/**
+ * A view of the Edie request's tracker for one classifier call that stops recording once closed.
+ * A call that loses the timeout race can still resolve later (if a provider ignores the abort);
+ * without this its usage would land on whichever call is last on the shared tracker by then,
+ * possibly the main answer's. Exported for tests.
+ */
+export function gatedTracker(log: AiCallTracker | null): { log: AiCallTracker | null; close: () => void } {
+  if (!log) return { log: null, close: () => {} };
+  let open = true;
+  const gated: AiCallTracker = {
+    addCall(call) { if (open) log.addCall(call); },
+    setUsage(usage) { if (open) log.setUsage(usage); },
+    get calls() { return log.calls; },
+    usage: () => log.usage(),
+    finish: (ok, options) => log.finish(ok, options),
+  };
+  return { log: gated, close: () => { open = false; } };
+}
+
 /** Decides whether Edie should answer the newest message. Never throws. */
 export async function checkEdieScope(input: EdieScopeInput, deps: EdieScopeDeps): Promise<EdieScopeResult> {
   if (isAllowedSkillRequest(input.skill, input.message, input.page)) {
@@ -267,9 +286,11 @@ export async function checkEdieScope(input: EdieScopeInput, deps: EdieScopeDeps)
         resolve('timeout');
       }, timeoutMs);
     });
+    const tracked = gatedTracker(deps.log);
     try {
-      const result = await Promise.race([gen(buildScopeRequest(input, route, signal, deps.log)), timedOut]);
+      const result = await Promise.race([gen(buildScopeRequest(input, route, signal, tracked.log)), timedOut]);
       if (result === 'timeout') {
+        tracked.close();
         if (!stopped()) console.error(`edie-scope: ${route} check timed out after ${timeoutMs}ms`);
         return null;
       }
@@ -285,6 +306,7 @@ export async function checkEdieScope(input: EdieScopeInput, deps: EdieScopeDeps)
       return null;
     } finally {
       clearTimeout(timer);
+      tracked.close();
     }
   };
 

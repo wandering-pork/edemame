@@ -146,4 +146,14 @@ describe('usageTracking', () => {
     await vi.advanceTimersByTimeAsync(FLUSH_DELAY_MS);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('records the current page when usage counts are turned back on', async () => {
+    setUsageTrackingOptOut(true);
+    trackPageView('cases');
+    setUsageTrackingOptOut(false);
+    trackPageView('cases');
+    await vi.advanceTimersByTimeAsync(FLUSH_DELAY_MS);
+    const { events } = sentBodies()[0];
+    expect(events.map((e: { metadata?: { page?: string } }) => e.metadata?.page)).toEqual(['cases']);
+  });
 });
