@@ -77,8 +77,8 @@ The panel has three parts:
   folds into one row so the chat has room; click it to open it again.
 - **Skills**: *Summarise case*, *Draft cover letter* and *Draft consultation checklist* ask Edie
   straight away and the answer appears in the chat. *Re-check eligibility* opens the Visa Advisor for this client.
-- **Chat**: ask Edie anything about the case. Edie already knows the client, the tasks and the
-  checklist, and can answer "how do I…" questions about Edamame. **New chat** starts a fresh
+- **Chat**: ask Edie anything about the case. Edie already knows a summary of the case (title,
+  applicant's first name, visa, stage, task and checklist progress, next task), and can answer "how do I…" questions about Edamame. **New chat** starts a fresh
   conversation; earlier chats on the case are listed above the messages.
 
 ## Tabs

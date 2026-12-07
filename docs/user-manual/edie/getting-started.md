@@ -23,7 +23,8 @@
 
 Open a case and Edie becomes that case's assistant. The panel shows suggested next steps for the
 current task, skills (Summarise case, Draft cover letter, Draft consultation checklist, Re-check
-eligibility) and the case's chat. Edie already knows the client, the tasks and the checklist. Chats
+eligibility) and the case's chat. Edie already knows a summary of the case: its title, the applicant's first name, the visa, the stage, task
+and checklist progress, and the next task. Chats
 on a case are saved with the case. See
 [Overview, Edie, and tabs](../case-manager/workspace-and-tabs.md) for the details.
 
@@ -37,6 +38,25 @@ finish and send.
 
 These general chats aren't tied to a case, so they're kept only until you close or refresh the
 browser tab. To keep a conversation, have it on the case it's about.
+
+## What Edie knows on each page
+
+Edie reads the part of this user manual that belongs to the page you're on, plus the general pages
+(Edie itself, the search bar and the FAQ) and a short list of every other part of the manual. So on
+the Clients page Edie knows the Clients pages in full; on a case, the Case Manager pages. If you ask
+about something that's covered on another page, Edie tells you which page and suggests you open it
+and ask there. For example, ask about inviting a colleague on the **Team Members** page.
+
+On a case, Edie sees only a short summary of the case: its title, visa type, stage, task and
+document progress, the next task, and the applicant's first name. It doesn't see surnames, dates of
+birth, passport numbers or contact details.
+
+## Message length
+
+A message to Edie can be up to 4,000 characters. If you type or paste more than that, a note under
+the chat box says so and **Send** is turned off until you shorten it. In a long conversation Edie
+reads only the most recent messages (the last 12, or fewer if they are long), so if something from much earlier matters,
+mention it again.
 
 ## Stopping a reply
 
