@@ -41,10 +41,18 @@ const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPA
 /** Which limit a request counts against. Task additions ("Suggest extra tasks") count as `task_plan`. */
 export type AiLimitEndpoint = 'edie' | 'eligibility' | 'task_plan' | 'passport_scan';
 
-/** How a turn ended, as stored in `ai_turns.outcome`. `refused_limit` rows are written by the RPC. */
+/**
+ * How a turn ended, as stored in `ai_turns.outcome`. `refused_limit` rows are written by the RPC.
+ * `refused_scope` (E3): Edie's topic check refused the message (counts toward the turn limits and
+ * the refusal cooldown). `scope_check_failed`: the topic check itself couldn't run, so a keyword
+ * list refused it or it got a limited answer (never counts toward the cooldown).
+ */
 export type AiTurnOutcome = 'answered' | 'refused_scope' | 'scope_check_failed' | 'error' | 'stopped';
 
-/** Why `ai_begin_turn` refused. E3 adds `cooldown` (refusal cooldown). */
+/**
+ * Why `ai_begin_turn` refused. `cooldown` is E3's refusal cooldown (Edie only: 5 `refused_scope`
+ * turns in the last hour -> 15 minutes, supabase/migrations/20261207000400_edie_scope_cooldown.sql).
+ */
 export type AiLimitReason = 'hour_limit' | 'day_limit' | 'firm_budget' | 'cooldown';
 
 /** Mirror of the `ai_limits` table (the database is authoritative). */
@@ -88,7 +96,7 @@ export function limitMessage(endpoint: AiLimitEndpoint, reason: AiLimitReason, r
     case 'hour_limit': return `You've reached ${limitName(endpoint, 'hourly')}. ${when}`;
     case 'day_limit': return `You've reached ${limitName(endpoint, 'daily')}. ${when}`;
     case 'firm_budget': return `Your firm has used its AI allowance for today. ${when}`;
-    case 'cooldown': return `Edie is paused for you for a few minutes after several off-topic requests. ${when}`;
+    case 'cooldown': return `You've asked several questions Edie can't help with. ${when}`;
   }
 }
 

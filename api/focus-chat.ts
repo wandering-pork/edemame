@@ -7,7 +7,8 @@ import {
   AI_BUSY_MESSAGE, AiStreamTimeout, aiDeadline, aiFailure, isAiConfigured, stream,
   type AiCallTracker, type AiMessage, type AiPart, type AiToolCall,
 } from "./_lib/ai";
-import { aiKillSwitch, beginAiTurn, sendAiTurnRefusal } from "./_lib/aiLimits";
+import { aiKillSwitch, beginAiTurn, sendAiTurnRefusal, type AiTurnFinishOptions } from "./_lib/aiLimits";
+import { EDIE_SCOPE_REFUSAL, LIMITED_ANSWER_MAX_OUTPUT_TOKENS, checkEdieScope } from "./_lib/edieScope";
 import {
   EDIE_TOOLS as tools, MAX_ISSUES_PER_SESSION, MAX_TOOL_TURNS, buildContextBlock, buildSystemPrompt, withContextInNewestTurn,
 } from "./_lib/focusChatPrompt";
@@ -39,19 +40,21 @@ class AiCallError extends Error {
 
 /**
  * Starts one streamed turn. The AI layer records it on the ledger tracker (success or not).
- * Throws AiCallError if no model would answer.
+ * Throws AiCallError if no model would answer. `limited`: the topic check couldn't run (E3,
+ * Decision 4), so no tools and a short reply.
  */
 async function startTurn(
   systemPrompt: string, messages: AiMessage[], deadline: number, signal: AbortSignal, aiCall: AiCallTracker,
+  limited: boolean,
 ) {
   const turn = await stream({
     feature: "edie",
     system: systemPrompt,
     messages,
-    tools,
+    tools: limited ? undefined : tools,
     // Gemini counts thinking tokens against this cap, so it's set high enough that a long think
     // can't leave the visible reply cut short or empty.
-    maxOutputTokens: 8192,
+    maxOutputTokens: limited ? LIMITED_ANSWER_MAX_OUTPUT_TOKENS : 8192,
     deadline,
     signal,
     log: aiCall,
@@ -85,7 +88,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const switchedOff = aiKillSwitch("edie");
   if (switchedOff) return sendAiTurnRefusal(res, switchedOff);
 
-  const { messages, caseContext, issuesFiledInSession, page } = req.body ?? {};
+  const { messages, caseContext, issuesFiledInSession, page, skill } = req.body ?? {};
 
   // History caps (Edie guardrails E1): the last 12 messages, 4,000 characters each (the newest
   // over that is refused with 413), 24,000 in all, user/assistant text only.
@@ -172,6 +175,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     sentText = true;
   };
 
+  // Topic check (E3, api/_lib/edieScope.ts): only the newest message and the page name, never the
+  // history or case data. Its model calls go on this request's tracker, so they're part of the same
+  // ledger event and the same ai_turns row: still exactly one turn per message. Out of scope -> the
+  // fixed refusal, and the main model is never called. A fixed Case Details skill (an allow-listed
+  // `skill` id sent with exactly that skill's text) and a short greeting skip the check.
+  const newestMessage = history.messages[history.messages.length - 1].content;
+  const scope = await checkEdieScope({ message: newestMessage, page: pageId, skill }, { log: aiCall, signal: clientGone.signal });
+  console.log(`[focus-chat] scope: ${scope.decision} via ${scope.via}${scope.category ? ` (${scope.category})` : ""}, ${msSince(requestStart)}ms`);
+  if (scope.aborted || clientGone.signal.aborted) {
+    await edieTurn.finish(false, { aborted: true });
+    return;
+  }
+  if (scope.decision === "refuse") {
+    // A classifier refusal is a usable answer (ok); a keyword refusal means the check itself failed.
+    const logged = edieTurn.finish(scope.outcome === "refused_scope", { outcome: scope.outcome });
+    sendText(EDIE_SCOPE_REFUSAL);
+    send({ type: "done" });
+    await logged;
+    res.end();
+    return;
+  }
+  const limited = scope.decision === "limited";
+  // A failed check is recorded as such even when the limited answer then succeeds or fails.
+  const outcomeOverride: AiTurnFinishOptions = limited ? { outcome: "scope_check_failed" } : {};
+
   let turn = 0;
   try {
     let draft: { title: string; body: string } | null = null;
@@ -185,7 +213,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       turn++;
       const turnStart = performance.now();
       if (clientGone.signal.aborted) break;
-      const reply = await startTurn(systemPrompt, conversation, deadline, clientGone.signal, aiCall);
+      const reply = await startTurn(systemPrompt, conversation, deadline, clientGone.signal, aiCall, limited);
 
       // Everything the model produced this turn, kept verbatim for the follow-up turn: the AI
       // layer's parts carry provider data (on Gemini 3, a function call's `thoughtSignature`) that
@@ -286,7 +314,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
     // Started now so the write overlaps the last events; awaited before res.end().
-    const logged = edieTurn.finish(true);
+    const logged = edieTurn.finish(true, outcomeOverride);
     if (draft) {
       send({ type: "issue-draft", draft });
     } else if (!sentText) {
@@ -305,7 +333,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
     // If the success path already started its write (a send failing after that), this returns it.
-    const logged = edieTurn.finish(false);
+    const logged = edieTurn.finish(false, outcomeOverride);
     console.error(`Focus chat error (turn ${turn}, after ${msSince(requestStart)}ms):`, error);
     const busy = error instanceof AiStreamTimeout || error instanceof AiCallError;
     if (streaming) {

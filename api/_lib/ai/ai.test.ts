@@ -17,6 +17,7 @@ import {
   isAiConfigured,
   registerAiProvider,
   resolveAiModel,
+  routeModels,
   stream,
   trackAiCall,
   unregisterAiProvider,
@@ -222,6 +223,40 @@ describe('stream (Gemini)', () => {
 describe('model per feature', () => {
   it('defaults to GEMINI_MODEL with GEMINI_FALLBACK_MODEL', () => {
     expect(resolveAiModel('edie').models).toEqual({ primary: GEMINI_MODEL, fallback: GEMINI_FALLBACK_MODEL });
+    // Edie's topic check is a feature of its own (AI_MODEL_EDIE_SCOPE), with the same default.
+    expect(resolveAiModel('edie_scope').models).toEqual({ primary: GEMINI_MODEL, fallback: GEMINI_FALLBACK_MODEL });
+  });
+
+  it('modelRoute narrows to the primary only, or the fallback only (E3 topic check)', async () => {
+    const both = { primary: 'p', fallback: 'f' };
+    expect(routeModels(both, undefined)).toBe(both);
+    expect(routeModels(both, 'primary')).toEqual({ primary: 'p' });
+    expect(routeModels(both, 'fallback')).toEqual({ primary: 'f' });
+    expect(routeModels({ primary: 'p' }, 'fallback')).toEqual({ primary: 'p' });
+
+    // Primary only: a 503 is not followed by the fallback model.
+    fetchMock.mockResolvedValue(json({ error: { message: 'busy' } }, 503));
+    const primaryOnly = await generate({ ...base(), modelRoute: 'primary' });
+    expect(primaryOnly.ok).toBe(false);
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes(`/models/${GEMINI_MODEL}:`))).toBe(true);
+
+    // Fallback only: straight to the fallback model.
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }));
+    const fallbackOnly = await generate({ ...base(), modelRoute: 'fallback' });
+    expect(sent(0).url).toContain(`/models/${GEMINI_FALLBACK_MODEL}:`);
+    expect(fallbackOnly).toMatchObject({ ok: true, model: GEMINI_FALLBACK_MODEL });
+  });
+
+  it('a non-streamed call honours the abort signal (499, no retry)', async () => {
+    const stop = new AbortController();
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    const pending = generate({ ...base(), signal: stop.signal });
+    stop.abort();
+    expect(await pending).toMatchObject({ ok: false, status: 499 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('AI_MODEL_<FEATURE> picks a Gemini model, which still falls back to GEMINI_FALLBACK_MODEL', async () => {

@@ -76,6 +76,9 @@ describe('formatRetryAfter / limitMessage', () => {
     expect(limitMessage('task_plan', 'day_limit', 120)).toBe("You've reached the daily limit for AI task plans. Try again in 2 minutes.");
     expect(limitMessage('passport_scan', 'hour_limit', 60)).toContain('passport scans');
     expect(limitMessage('eligibility', 'firm_budget', 5 * 3600)).toBe('Your firm has used its AI allowance for today. Try again in about 5 hours.');
+    // E3 refusal cooldown (15 minutes after the fifth off-topic message in an hour).
+    expect(limitMessage('edie', 'cooldown', 15 * 60)).toBe("You've asked several questions Edie can't help with. Try again in 15 minutes.");
+    expect(limitMessage('edie', 'cooldown', 61)).toBe("You've asked several questions Edie can't help with. Try again in 2 minutes.");
   });
 });
 

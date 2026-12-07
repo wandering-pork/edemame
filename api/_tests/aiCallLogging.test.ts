@@ -22,6 +22,12 @@ vi.mock('../_lib/userManual', async (importOriginal) => ({
   }),
 }));
 vi.mock('../_lib/github', () => ({ searchGithubIssues: vi.fn(async () => []) }));
+// Edie's topic check (E3) is stubbed to "in scope" so these tests keep checking the main call's
+// request and the ledger at the fetch level; one test below runs the real check, folded in.
+vi.mock('../_lib/edieScope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../_lib/edieScope')>();
+  return { ...actual, checkEdieScope: vi.fn() };
+});
 
 import { accountContext, recordEvent, type LedgerEventInput } from '../_lib/ledger';
 import { GEMINI_MODEL } from '../_lib/gemini';
@@ -29,6 +35,7 @@ import checkEligibility from '../check-eligibility';
 import generateTasks from '../generate-tasks';
 import scanPassport from '../scan-passport-gemini';
 import focusChat from '../focus-chat';
+import { checkEdieScope } from '../_lib/edieScope';
 
 const recordMock = vi.mocked(recordEvent);
 const contextMock = vi.mocked(accountContext);
@@ -108,6 +115,8 @@ beforeEach(() => {
   });
   contextMock.mockReset();
   contextMock.mockResolvedValue({ storageMode: 'cloud', firmId: FIRM });
+  vi.mocked(checkEdieScope).mockReset();
+  vi.mocked(checkEdieScope).mockResolvedValue({ decision: 'allow', outcome: 'answered', via: 'classifier', category: 'product' });
 });
 
 afterEach(() => {
@@ -341,6 +350,48 @@ describe('api/focus-chat', () => {
     await focusChat(req(chatBody), currentRes as any);
     expect(events(currentRes)).toEqual([{ type: 'text', delta: 'Hello' }, { type: 'done' }]);
     expect(currentRes.writableEnded).toBe(true);
+  });
+
+  it('E3: the real topic check is one more call in the same edie event (tokens summed, turns counted)', async () => {
+    const actual = await vi.importActual<typeof import('../_lib/edieScope')>('../_lib/edieScope');
+    vi.mocked(checkEdieScope).mockImplementation(actual.checkEdieScope);
+    fetchMock
+      .mockResolvedValueOnce(geminiJson('{"inScope":true,"category":"product"}', { promptTokenCount: 400, candidatesTokenCount: 12 }))
+      .mockResolvedValueOnce(sse([
+        { candidates: [{ content: { parts: [{ text: 'Open the case.' }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 20 } },
+      ]));
+
+    await focusChat(req({ ...chatBody, page: 'case-details' }), currentRes as any);
+
+    // The check: a plain generateContent call with a JSON schema and only the newest message.
+    expect(String(fetchMock.mock.calls[0][0])).toContain(`/models/${GEMINI_MODEL}:generateContent`);
+    const check = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(check.contents).toEqual([{ role: 'user', parts: [{ text: 'Page: case-details\n<message>\nHow do I add a deadline?\n</message>' }] }]);
+    expect(check.generationConfig).toMatchObject({ responseMimeType: 'application/json', maxOutputTokens: 512 });
+    expect(check.tools).toBeUndefined();
+    // Then the main call, streamed.
+    expect(String(fetchMock.mock.calls[1][0])).toContain(':streamGenerateContent');
+    expect(events(currentRes)).toEqual([{ type: 'text', delta: 'Open the case.' }, { type: 'done' }]);
+
+    const evt = onlyEvent();
+    expect(evt).toMatchObject({ feature: 'edie', ok: true, inputTokens: 1400, outputTokens: 32 });
+    expect(evt.metadata).toEqual({ attempts: 2, fallbackUsed: false, turns: 2 });
+  });
+
+  it('E3: an out-of-scope message is refused by the real check and never reaches the main model', async () => {
+    const actual = await vi.importActual<typeof import('../_lib/edieScope')>('../_lib/edieScope');
+    vi.mocked(checkEdieScope).mockImplementation(actual.checkEdieScope);
+    fetchMock.mockResolvedValueOnce(geminiJson('{"inScope":false,"category":"test_answers"}', { promptTokenCount: 400, candidatesTokenCount: 12 }));
+
+    await focusChat(req({ messages: [{ role: 'user', content: 'Give me a band 9 IELTS task 2 essay on remote work' }] }), currentRes as any);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(events(currentRes)).toEqual([
+      { type: 'text', delta: "I can only help with immigration, study-abroad and Edamame questions, so I can't help with that one." },
+      { type: 'done' },
+    ]);
+    expect(onlyEvent()).toMatchObject({ feature: 'edie', ok: true, inputTokens: 400, outputTokens: 12 });
+    expect(endedWhenRecorded).toEqual([false]);
   });
 
   // --- Edie guardrails E1 ---
