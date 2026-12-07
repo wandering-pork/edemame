@@ -58,6 +58,19 @@ the chat box says so and **Send** is turned off until you shorten it. In a long 
 reads only the most recent messages (the last 12, or fewer if they are long), so if something from much earlier matters,
 mention it again.
 
+## Usage limits
+
+You can send Edie up to **40 messages an hour and 200 a day** (rolling: the last 60 minutes and the
+last 24 hours). In Cloud Storage your firm also shares a daily AI allowance across everyone. If you
+reach a limit, Edie replies with a message saying so and how long to wait, for example "You've
+reached Edie's hourly limit. Try again in 12 minutes." Your other AI features (eligibility checks,
+task plans, passport scans) have their own limits and keep working. See how much you've used in
+**Settings → Usage** (**AI usage · last 30 days**).
+
+If Edie has been switched off for a while (for example during an outage), your message gets the
+reply "Edie is temporarily unavailable. Please try again later." and the chat box is replaced by
+that notice. Reopen Edie later to try again.
+
 ## Stopping a reply
 
 Edie's reply appears as it's written. While it's writing, the send button becomes a **Stop**

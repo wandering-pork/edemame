@@ -15,7 +15,7 @@ access limits cover every AI endpoint, not only Edie.
 | # | Work | Size (rough) | Migration | Status |
 |---|------|--------------|-----------|--------|
 | E1 | Limit context: history caps, structured case data, per-page manual (fixes a live bug) | M · 2 days | No | Not started |
-| E2 | Limit access: rate limits, firm token budget, usage metering, kill switch (all AI endpoints) | M · 2 days | **Yes** | Not started |
+| E2 | Limit access: rate limits, firm token budget, usage metering, kill switch (all AI endpoints) | M · 2 days | **Yes** | Built (`feat/ai-limits`) |
 | E3 | Limit scope: topic check, refusal cooldown, no emails or ghostwriting | M · 1–2 days | No (uses E2's table) | Not started |
 | E4 | Eval harness: scripted conversations for scope, tools, injection and answer quality | S · 1 day | No | Not started |
 | E5 | Rules for future tools that read or change case data (design only) | S · ½ day | No | Not started |
@@ -108,9 +108,11 @@ All agreed 2026-11-22 unless marked open.
   task titles, history) reaches the model only inside a marked data block in a *user* turn, with
   an instruction to treat it as data. The system prompt contains only text we wrote.
 - **Send as little as possible.** See Decision 1.
-- **Fail closed on limits.** If the rate-limit or budget check can't run (Supabase down, env
-  missing), refuse the request with a friendly message rather than allowing it, as
-  `agentIssueRateLimit.ts` does. The topic check is the one exception (Decision 4).
+- **Limits fail open (revised in E2).** If the AI rate-limit or budget check itself can't run
+  (migration missing, RPC error, timeout), the request goes ahead and the failure is logged: the
+  limiter is a cost guard behind a verified sign-in, the ledger still records the call, and the
+  kill switches cover emergencies. See E2's "Failure policy". (`agentIssueRateLimit.ts`, which
+  guards posts to a public repo, still fails closed.)
 - **Local and Cloud both work.** In Local Storage mode, case data lives in the user's folder and
   the server can't read it, so the browser has to send it. That's why E1 uses a strict field list
   and server-side validation. Cloud mode moves to server-side loading with E5. Rate limits work in
@@ -180,52 +182,112 @@ validator (injection strings, oversize fields, unknown keys) and the page → ma
 
 ## E2 · Limit access (all AI endpoints)
 
-**Migration** `supabase/migrations/20261123000000_ai_usage.sql`:
+**Status: built** on `feat/ai-limits` (stacked on #104 / #103). Reconciled with Usage tracking
+(#103), which landed after this plan was written: see "Two records, two jobs" below.
+
+**Two records, two jobs (no competing sources of truth)**
+- **`platform_events`** (#103's usage ledger, `api/_lib/ledger.ts` / `logAiCall.ts`, service role
+  only) stays the **source of truth for cost and admin reporting**. E2 doesn't change or weaken it.
+- **`ai_turns`** (this step) is the **limiter**: it decides whether the next request may go ahead,
+  and backs the user-facing "AI usage" readout in Settings. It stores turns and token counts, never
+  cost. The two record the same requests for different jobs.
+- Each endpoint has **one begin/finish pair** for both: `beginAiTurn(auth, endpoint, { feature })`
+  in `api/_lib/aiLimits.ts` checks the kill switches and calls `ai_begin_turn`, and starts the
+  ledger tracker (`turn.tracker`, passed to the AI layer as `log`); `turn.finish(ok)` writes the
+  ledger event and completes the `ai_turns` row (tokens summed from the tracker) in parallel, before
+  the response ends.
+- Scripts (`scripts/ai-eval/`) call the AI layer directly with `log: null` and never go through
+  `beginAiTurn`, so limits don't apply to them.
+
+**Migration** `supabase/migrations/20261207000300_ai_turns.sql` (sorts after #103's
+`20261207000200`):
+- Table `ai_limits` (`name`, `value`): **the single source of the limit numbers**. The RPC can be
+  called directly with a user's own token, so it can't take its limits as arguments (anyone could
+  pick their own). `api/_lib/aiLimits.ts` mirrors them for messages, docs and tests only. Tune a
+  limit by updating its row (no deploy); a missing row means "no limit" for that check.
 - Table `ai_turns`: `id`, `user_id`, `firm_id` (null in Local mode), `endpoint` (`edie` |
-  `eligibility` | `task_plan` | `passport_scan`), `created_at`, `prompt_tokens`,
-  `candidates_tokens`, `outcome` (`answered` | `refused_scope` | `refused_limit` |
-  `scope_check_failed` | `error`). RLS: users read their own rows, owners/admins read their
-  firm's. Clients can't insert directly.
-- RPC `ai_begin_turn(endpoint)` (security definer): in one transaction, locks the caller's recent
-  rows, checks the per-user limit for that endpoint, the firm's daily token budget and the E3
-  refusal cooldown, then inserts a placeholder row if allowed. Returns
-  `{ allowed, reason, retry_after_seconds, turn_id }`. Doing this in one transaction closes the
-  count-then-insert race that `agent_issue_filings` has.
-- RPC `ai_finish_turn(turn_id, prompt_tokens, candidates_tokens, outcome)`: updates the caller's
-  own row only.
-- Both RPCs are called from `api/` **with the user's own access token**, never the service role.
+  `eligibility` | `task_plan` | `passport_scan`; "Suggest extra tasks" counts as `task_plan`),
+  `created_at`, `finished_at`, `prompt_tokens`, `candidates_tokens` (output + thinking; both default
+  0), `outcome` (null while in flight, then `answered` | `refused_scope` | `refused_limit` |
+  `scope_check_failed` | `error` | `stopped`), `finish_key`. RLS: users read their own rows,
+  owners/admins read their firm's (`has_firm_role`). No insert/update/delete policies; `finish_key`
+  isn't readable (column grants), so a user can't finish their own in-flight row early with 0
+  tokens.
+- RPC `ai_begin_turn(endpoint)` (security definer, `search_path` set, `authenticated` only): in one
+  transaction, takes `pg_advisory_xact_lock` keyed on the caller, checks the E3 cooldown (**hook
+  only, marked in the SQL**), the per-user hourly and daily limit for that endpoint, then the firm's
+  daily token budget (Cloud only: `profiles.current_firm_id` when `storage_mode = 'cloud'` and the
+  caller is an active member), and inserts a placeholder row if allowed. Returns
+  `{ allowed, reason, retry_after_seconds, turn_id, finish_key }`; `reason` is `hour_limit` |
+  `day_limit` | `firm_budget` (E3 adds `cooldown`).
+  - **Why an advisory lock, not row locks:** `select … for update` on the caller's recent rows
+    locks nothing when they have no rows in the window yet, and under READ COMMITTED a concurrent
+    transaction's new row isn't locked or counted, so two requests at the limit could both pass.
+    The advisory lock makes each user's begins run one at a time, so the second sees the first's
+    placeholder. It's released at commit; a hash collision only makes two users wait briefly.
+  - Windows are rolling (last 60 minutes / last 24 hours).
+  - A placeholder that never finishes (a crash) **still counts** toward the turn limit.
+  - A refusal writes a `refused_limit` row for visibility, at most one per user per endpoint per
+    minute, and refusal rows never count toward a limit.
+  - The firm budget isn't serialised across members, and in-flight rows count 0 tokens until they
+    finish, so a firm can overshoot by the requests in flight when it's reached. Accepted: it's a
+    cost guard, not a meter.
+- RPC `ai_finish_turn(turn_id, finish_key, prompt_tokens, candidates_tokens, outcome)`: updates the
+  caller's own in-flight row, once.
+- RPC `ai_usage_summary()`: totals per endpoint for the last 30 days, never rows. Owners/admins in
+  Cloud mode get their firm's totals; everyone else (Local mode included) their own.
+- All three are called from `api/` **with the user's own access token** (anon key + their Bearer
+  token, same as `api/invite-member.ts`'s `firm_email_status` call), never the service role.
 
-**Limits** (constants in `api/_lib/aiLimits.ts`, Decision 2)
+**Limits** (Decision 2; numbers in `ai_limits`, mirrored in `api/_lib/aiLimits.ts`)
 
-| Endpoint | Per user | Notes |
-|---|---|---|
-| Edie | 40/hour, 200/day | |
-| Eligibility check | 20/hour, 60/day | Starting values |
-| Task plans (incl. "Suggest extra tasks") | 20/hour, 100/day | Starting values |
-| Passport scan | 20/hour, 100/day | Starting values |
-| **Firm, all endpoints** | **2M tokens/day** | Cloud only. Local mode is limited per user only. |
+Cost columns are **estimates**: Gemini 3.8 Flash at `api/_lib/aiPricing.ts`'s introductory price
+($0.75/M input, $0.075/M cached input, $3.75/M output incl. thinking; doubles from 1 Jan 2027), with
+typical sizes guessed from the prompts: Edie ~10k input tokens per message (system prompt + manual
+module + history, mostly cached on a warm prefix) and ~1.2k output incl. thinking; eligibility
+~1.5k in / ~5k out; task plan ~2k in / ~2.5k out; passport scan ~1.5k in (image + prompt) / ~0.7k
+out. Check them against real `platform_events` rows once there are some.
 
-- A limit hit returns `429` with a plain message, e.g. "You've reached Edie's hourly limit. Try
-  again in 12 minutes." Edie shows it as a message in the chat, not a toast. The other features
-  show it inline where their error already appears.
-- Add the cost in dollars to this table once `api/_lib/aiPricing.ts` has real Gemini prices (it's
-  zeroed today).
+| Endpoint | Per user | ~Cost per use | ~Cost of a full day at the limit, per user (2026 / 2027 price) |
+|---|---|---|---|
+| Edie | 40/hour, 200/day | $0.007–0.012 | $1.40–2.40 / $2.80–4.80 |
+| Eligibility check | 20/hour, 60/day | ~$0.02 | ~$1.20 / ~$2.40 |
+| Task plans (incl. "Suggest extra tasks") | 20/hour, 100/day | ~$0.011 | ~$1.10 / ~$2.20 |
+| Passport scan | 20/hour, 100/day | ~$0.004 | ~$0.40 / ~$0.80 |
+| **Firm, all endpoints** | **2M tokens/day** | n/a | $1.50 (all input) to $7.50 (all output); ~$2.50 for a typical mix / ~$5 |
+
+- **Tuning note:** cached input counts in full toward the 2M budget, and an Edie message is ~10k
+  tokens, so 2M is only ~200 Edie messages a day *for the whole firm*, about one heavy user's daily
+  Edie limit. Watch Settings → Usage; likely candidates are raising the budget or counting only
+  uncached input + output.
+- A limit hit returns `429` with `Retry-After` and a plain message (`{ error, code: 'ai_limit',
+  reason, retryAfterSeconds }`), e.g. "You've reached Edie's hourly limit. Try again in 12
+  minutes." Edie shows it as a message in the chat, not a toast. The other features show it where
+  their error already appears (`lib/aiErrors.ts` treats `ai_limit` as a show-as-is notice).
+
+**Failure policy: fail open (changed from the plan's original "fail closed")**
+- If `ai_begin_turn` itself can't run (migration not applied, RPC error, 2-second timeout), the
+  request goes ahead unlimited and the failure is `console.error`'d. Why: the limiter is a cost
+  guard, not an access control (sign-in is already verified, and if Supabase were really down that
+  check fails first); a missing migration or an RPC bug shouldn't take every AI feature down at
+  once; the ledger still records the request; and the kill switches cover a real emergency without
+  a deploy. A failed `ai_finish_turn` loses only that turn's tokens (the row still counts as a turn).
 
 **Metering**
-- `ai_turns` is the source of truth for AI usage, in both storage modes. Settings → Usage gains an
-  "AI usage" block (turns and tokens per endpoint, last 30 days), read through an RPC that returns
-  totals only. Owners/admins see firm totals, everyone else sees their own. The existing
-  `eligibility_check` `UsageEvent` stays as it is.
+- Settings → Usage gains an "AI usage" block (uses, tokens and limit hits per feature, last 30
+  days) from `ai_usage_summary()`. Cost stays in the ledger and admin reporting, not here. The
+  existing `eligibility_check` `UsageEvent` stays as it is.
 
 **Kill switches**
-- `AI_ENABLED` (all endpoints) and `EDIE_ENABLED` (Edie only) env vars, both on by default. When
-  off, the endpoint returns `503` "temporarily unavailable" and the UI shows that state (Edie
-  replaces the chat box with a notice). They can be flipped from the Vercel dashboard without a
-  code change.
+- `AI_ENABLED` (all endpoints) and `EDIE_ENABLED` (Edie only) env vars, on unless set to `false`.
+  When off, the endpoint returns `503 { code: 'ai_disabled', error: "… temporarily unavailable …" }`
+  without calling the RPC or the model. Edie can't know in advance, so it replaces the chat box with
+  the notice after the first `503`. They can be flipped from the Vercel dashboard without a code
+  change.
 
-**Done when:** 41 quick Edie messages give exactly one `429`; two concurrent requests at the limit
-can't both get through; Settings → Usage shows AI usage; setting `EDIE_ENABLED=false` disables Edie
-without a code change.
+**Done when** (verify on a Supabase branch, the SQL can't run in unit tests): 41 quick Edie
+messages give exactly one `429`; two concurrent requests at the limit can't both get through;
+Settings → Usage shows AI usage; setting `EDIE_ENABLED=false` disables Edie without a code change.
 
 ---
 
@@ -334,6 +396,6 @@ Nothing is built now. These rules are written down so the first data tool doesn'
 - Storing conversations on the server, which would fully fix faked history (Cloud only).
   Revisit with E5.
 - Streaming replies.
-- A billing / AI-credits dashboard (the pitch deck's usage-based pricing). E2's `ai_turns` will
-  supply its data later.
+- A billing / AI-credits dashboard (the pitch deck's usage-based pricing). Its cost data comes
+  from #103's `platform_events` ledger; E2's `ai_turns` only limits and shows per-user/firm usage.
 - The applicant self-service portal agent. It will need its own plan.

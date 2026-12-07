@@ -248,6 +248,10 @@ already cover — each with a one-line reason. Nothing is added automatically: r
 suggestion and click **Accept** (it's added as a task, dated relative to the step it's anchored
 to, or the case start date if none) or **Reject** (it's dismissed).
 
+**Suggest extra tasks** and AI task plans share one usage limit: 20 an hour and 100 a day per
+person. If you reach it, the message under the button says how long to wait (see the FAQ for all
+AI limits).
+
 ### Task status
 
 Each task row has a small tick to toggle **Done** (click again to reopen), and a status menu — the

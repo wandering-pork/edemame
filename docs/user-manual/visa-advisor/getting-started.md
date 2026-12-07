@@ -21,6 +21,11 @@ new case for them with one confirmation step in between.
 5. Click **Get Assessment** to submit. Gemini assesses the prospect against 10 Australian visa
    subclasses (189, 190, 482, 186, 500, 820, 485, 600, 417, 491).
 
+Each person can run up to **20 eligibility checks an hour and 60 a day**. If you reach a limit, an
+error message says so and how long to wait (for example "You've reached the hourly limit for
+eligibility checks. Try again in 12 minutes."); your answers stay in the wizard, so you can submit
+again later. See the FAQ for all AI limits and where to check your usage.
+
 ## Reading the report
 
 The report opens with a **recommended pathway** hero card (the strongest-verdict subclass) and a
