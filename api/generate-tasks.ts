@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
-import { callGemini, geminiFailure } from "./_lib/gemini";
-import { trackAiCall, type AiCallTracker } from "./_lib/logAiCall";
+import { aiFailure, generate, isAiConfigured, trackAiCall, type AiCallTracker } from "./_lib/ai";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -39,24 +38,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const feature = mode === "additions" ? "task_additions" : "task_plan";
+  if (!isAiConfigured(feature)) {
     return res.status(500).json({ error: "API key not configured" });
   }
 
   // One `ai_call` ledger event per request (U.3), written before the response is sent: see
-  // api/_lib/logAiCall.ts for why. Neither mode's request carries a caseId, so none is logged.
+  // api/_lib/logAiCall.ts for why. The AI layer records the call on the tracker; the handler
+  // finishes it. Neither mode's request carries a caseId, so none is logged.
   if (mode === "additions") {
-    return handleAdditions(res, apiKey, trackAiCall(auth.userId, "task_additions"), { caseDescription, startDate, visaSubclass, workflowTitle, scheduledSteps, excludeItems });
+    return handleAdditions(res, trackAiCall(auth.userId, "task_additions"), { caseDescription, startDate, visaSubclass, workflowTitle, scheduledSteps, excludeItems });
   }
-  return handleLegacyPlan(res, apiKey, trackAiCall(auth.userId, "task_plan"), { caseDescription, workflowDescription, startDate, visaSubclass, workflowTitle, steps, excludeItems });
+  return handleLegacyPlan(res, trackAiCall(auth.userId, "task_plan"), { caseDescription, workflowDescription, startDate, visaSubclass, workflowTitle, steps, excludeItems });
 }
 
 // ---------------------------------------------------------------------------
 // Legacy mode — a whole plan, one task per generated item (unchanged).
 // ---------------------------------------------------------------------------
 
-async function handleLegacyPlan(res: VercelResponse, apiKey: string, aiCall: AiCallTracker, params: {
+async function handleLegacyPlan(res: VercelResponse, aiCall: AiCallTracker, params: {
   caseDescription: string; workflowDescription?: string; startDate: string; visaSubclass?: string;
   workflowTitle?: string; steps?: Array<{ title: string; description: string }>; excludeItems?: string[];
 }) {
@@ -113,38 +113,32 @@ Generate 10–15 specific tasks that realistically schedule this case from start
 Tailor the tasks to the client's specific background and circumstances noted above.`;
 
   try {
-    const response = await callGemini(apiKey, {
-      systemInstruction: {
-        parts: [{ text: "You are a precise Australian immigration case manager. Generate task lists that are specific, actionable, and correctly timed for Australian visa processing. Output only valid JSON." }],
-      },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              title: { type: "string", description: "The title of the task" },
-              description: { type: "string", description: "A brief description of what needs to be done" },
-              daysOffset: { type: "integer", description: "Number of days from the start date this task should be scheduled" },
-            },
-            required: ["title", "description", "daysOffset"],
+    const reply = await generate({
+      feature: "task_plan",
+      system: "You are a precise Australian immigration case manager. Generate task lists that are specific, actionable, and correctly timed for Australian visa processing. Output only valid JSON.",
+      messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }],
+      jsonSchema: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            title: { type: "string", description: "The title of the task" },
+            description: { type: "string", description: "A brief description of what needs to be done" },
+            daysOffset: { type: "integer", description: "Number of days from the start date this task should be scheduled" },
           },
+          required: ["title", "description", "daysOffset"],
         },
       },
+      log: aiCall,
     });
-    aiCall.addCall(response);
 
-    if (!response.ok) {
-      const failure = geminiFailure(response.status);
+    if (!reply.ok) {
+      const failure = aiFailure(reply.status);
       await aiCall.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
-    const data = await response.json();
-    aiCall.setUsage(data.usageMetadata);
-    const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    const responseText = reply.text || "[]";
 
     let generatedData;
     try {
@@ -157,7 +151,7 @@ Tailor the tasks to the client's specific background and circumstances noted abo
     await aiCall.finish(true);
     return res.status(200).json(generatedData);
   } catch (error) {
-    console.error("Gemini API Error:", error);
+    console.error("AI error:", error);
     await aiCall.finish(false);
     return res.status(500).json({ error: "Failed to generate tasks" });
   }
@@ -168,7 +162,7 @@ Tailor the tasks to the client's specific background and circumstances noted abo
 // template's own deterministically-scheduled steps don't already cover.
 // ---------------------------------------------------------------------------
 
-async function handleAdditions(res: VercelResponse, apiKey: string, aiCall: AiCallTracker, params: {
+async function handleAdditions(res: VercelResponse, aiCall: AiCallTracker, params: {
   caseDescription: string; startDate: string; visaSubclass?: string; workflowTitle?: string;
   scheduledSteps?: Array<{ title: string; date: string; stepKey?: string }>; excludeItems?: string[];
 }) {
@@ -209,46 +203,40 @@ For each suggestion, give:
 - offsetDays: days after the anchor step's due date (or after the case start date, if no anchorStepKey) this task should be due`;
 
   try {
-    const response = await callGemini(apiKey, {
-      systemInstruction: {
-        parts: [{ text: "You are a precise Australian immigration case manager. You only suggest additional, non-duplicate tasks tailored to this specific case. Output only valid JSON." }],
-      },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "object",
-          properties: {
-            additions: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  title: { type: "string" },
-                  description: { type: "string" },
-                  reason: { type: "string" },
-                  anchorStepKey: { type: "string" },
-                  offsetDays: { type: "integer" },
-                },
-                required: ["title", "description", "reason", "offsetDays"],
+    const reply = await generate({
+      feature: "task_additions",
+      system: "You are a precise Australian immigration case manager. You only suggest additional, non-duplicate tasks tailored to this specific case. Output only valid JSON.",
+      messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }],
+      jsonSchema: {
+        type: "object",
+        properties: {
+          additions: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                description: { type: "string" },
+                reason: { type: "string" },
+                anchorStepKey: { type: "string" },
+                offsetDays: { type: "integer" },
               },
+              required: ["title", "description", "reason", "offsetDays"],
             },
           },
-          required: ["additions"],
         },
+        required: ["additions"],
       },
+      log: aiCall,
     });
-    aiCall.addCall(response);
 
-    if (!response.ok) {
-      const failure = geminiFailure(response.status);
+    if (!reply.ok) {
+      const failure = aiFailure(reply.status);
       await aiCall.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
-    const data = await response.json();
-    aiCall.setUsage(data.usageMetadata);
-    const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{"additions":[]}';
+    const responseText = reply.text || '{"additions":[]}';
 
     let parsed: { additions?: unknown[] };
     try {
@@ -261,7 +249,7 @@ For each suggestion, give:
     await aiCall.finish(true);
     return res.status(200).json({ additions: Array.isArray(parsed.additions) ? parsed.additions : [] });
   } catch (error) {
-    console.error("Gemini API Error:", error);
+    console.error("AI error:", error);
     await aiCall.finish(false);
     return res.status(500).json({ error: "Failed to generate task suggestions" });
   }

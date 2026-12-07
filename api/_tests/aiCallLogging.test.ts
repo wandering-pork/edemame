@@ -276,6 +276,29 @@ describe('api/focus-chat', () => {
     expect(currentRes.writableEnded).toBe(true);
   });
 
+  it('sends the same Gemini request as before U.7, and echoes a function call with its thoughtSignature', async () => {
+    const callPart = { functionCall: { name: 'search_github_issues', args: { query: 'q' } }, thoughtSignature: 'c2ln' };
+    fetchMock
+      .mockResolvedValueOnce(sse([{ candidates: [{ content: { parts: [callPart] } }] }]))
+      .mockResolvedValueOnce(sse([{ candidates: [{ content: { parts: [{ text: 'Done.' }] } }] }]));
+
+    await focusChat(req(chatBody), currentRes as any);
+
+    const first = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(Object.keys(first)).toEqual(['systemInstruction', 'contents', 'tools', 'generationConfig']);
+    expect(first.contents).toEqual([{ role: 'user', parts: [{ text: expect.stringContaining('<context>') }, { text: 'How do I add a deadline?' }] }]);
+    expect(first.tools[0].functionDeclarations.map((d: any) => [d.name, d.parameters.type, Object.values(d.parameters.properties).map((p: any) => p.type)]))
+      .toEqual([['search_github_issues', 'OBJECT', ['STRING']], ['draft_github_issue', 'OBJECT', ['STRING', 'STRING']]]);
+    expect(first.generationConfig).toEqual({ maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: 'low' } });
+
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(second.contents.slice(1)).toEqual([
+      { role: 'model', parts: [callPart] },
+      { role: 'function', parts: [{ functionResponse: { name: 'search_github_issues', response: { results: [] } } }] },
+    ]);
+    expect(events(currentRes)).toEqual([{ type: 'text', delta: 'Done.' }, { type: 'done' }]);
+  });
+
   it('logs on Stop with the usage reported so far', async () => {
     // The person clicks Stop as soon as the first words arrive; the stream itself never ends.
     currentRes.onWrite = () => currentRes.closeHandler?.();

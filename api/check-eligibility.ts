@@ -1,9 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { estimateCostUsd, usageFromGemini } from "./_lib/aiPricing";
+import { estimateCostUsd } from "./_lib/aiPricing";
 import { verifySupabaseUser } from "./_lib/auth";
 import { validateEligibilityInput } from "./_lib/eligibilityInput";
-import { callGemini, geminiCallInfo, geminiFailure } from "./_lib/gemini";
-import { trackAiCall } from "./_lib/logAiCall";
+import { aiFailure, generate, isAiConfigured, trackAiCall } from "./_lib/ai";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -18,7 +17,7 @@ interface VercelResponse extends ServerResponse {
 
 const ASSESSED_SUBCLASSES = ["189", "190", "482", "186", "500", "820", "485", "600", "417", "491"];
 
-// Structured output instead of "return only JSON" + a regex: Gemini is held to this shape, so a
+// Structured output instead of "return only JSON" + a regex: the model is held to this shape, so a
 // reply can't come back as prose or half a report.
 const RESPONSE_SCHEMA = {
   type: "object",
@@ -61,8 +60,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: input.error });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  if (!isAiConfigured("eligibility")) {
     return res.status(500).json({ error: "API key not configured" });
   }
 
@@ -80,54 +78,46 @@ Assess each of these subclasses: ${ASSESSED_SUBCLASSES.join(", ")}.
 For each one give a verdict, the reasons for it, and any gaps (missing requirements or information).`;
 
   // One `ai_call` ledger event per request (U.3), written before the response is sent: see
-  // api/_lib/logAiCall.ts for why. The request carries no caseId, so none is logged.
+  // api/_lib/logAiCall.ts for why. The AI layer records the call and its usage on this tracker;
+  // the endpoint finishes it, so `ok` means "a usable report". No caseId in the request.
   const aiCall = trackAiCall(auth.userId, "eligibility");
 
   try {
-    const response = await callGemini(apiKey, {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA,
-      },
+    const reply = await generate({
+      feature: "eligibility",
+      messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }],
+      jsonSchema: RESPONSE_SCHEMA,
+      log: aiCall,
     });
-    aiCall.addCall(response);
 
     // A real error status (not a 200 with an empty report) so the Visa Advisor shows its
     // "try again" toast instead of rendering and saving an empty assessment.
-    if (!response.ok) {
-      const failure = geminiFailure(response.status);
+    if (!reply.ok) {
+      const failure = aiFailure(reply.status);
       await aiCall.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
-    const data = await response.json();
-    const responseText: string = data.candidates?.[0]?.content?.parts?.find((p: any) => typeof p.text === "string")?.text ?? "";
-    const usageMetadata = data.usageMetadata;
-    aiCall.setUsage(usageMetadata);
-    const promptTokens = usageMetadata?.promptTokenCount ?? 0;
-    const candidatesTokens = usageMetadata?.candidatesTokenCount ?? 0;
+    const responseText = reply.text;
+    const tokens = reply.usage;
+    const promptTokens = tokens?.inputTokens ?? 0;
+    const candidatesTokens = tokens?.outputTokens ?? 0;
     // Priced against the model that actually answered (primary or fallback). The client's usage
     // shape still wants a number, so an unpriced model reads as 0 here; the ledger (U.3) stores null.
-    const { costUsd } = estimateCostUsd(geminiCallInfo(response).model, usageFromGemini(usageMetadata));
-    const usage = usageMetadata
+    const { costUsd } = estimateCostUsd(reply.model, tokens);
+    const usage = tokens
       ? {
           promptTokens,
           candidatesTokens,
-          totalTokens: usageMetadata?.totalTokenCount ?? promptTokens + candidatesTokens,
+          totalTokens: tokens.totalTokens ?? promptTokens + candidatesTokens,
           estimatedCostUsd: costUsd ?? 0,
         }
       : null;
 
-    let result: any = null;
-    try {
-      result = JSON.parse(responseText);
-    } catch {
-      result = null;
-    }
+    const result: any = reply.json;
     // Malformed or empty: the same "try again" error as a failed call, never an empty report.
     if (!result || !Array.isArray(result.visaOptions) || result.visaOptions.length === 0) {
-      console.error("check-eligibility: unusable Gemini response:", responseText.slice(0, 500));
+      console.error("check-eligibility: unusable AI response:", responseText.slice(0, 500));
       await aiCall.finish(false);
       return res.status(502).json({ error: "The AI returned an unusable answer. Please try again.", code: "ai_error" });
     }

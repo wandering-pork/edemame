@@ -64,41 +64,28 @@ Agent-filed issue slots remaining in this chat session: ${remaining} of ${MAX_IS
 </context>`;
 }
 
-export interface GeminiContent {
+/** One conversation turn: AI-layer messages (api/_lib/ai/types.ts) or anything with the same role/parts shape. */
+export interface ChatTurn<P = unknown> {
   role: string;
-  parts: any[];
+  parts: P[];
 }
 
 /**
- * Puts the context block at the very start of the conversation without breaking Gemini's
- * user/model alternation: when the history starts with a user turn (the normal case), the block
- * becomes that turn's first part; otherwise it's added as its own user turn ahead of it.
+ * Puts the context block at the very start of the conversation without breaking the
+ * user/assistant alternation: when the history starts with a user turn (the normal case), the
+ * block becomes that turn's first part; otherwise it's added as its own user turn ahead of it.
+ * `toPart` builds the part (default `{ text }`; Edie passes the AI layer's `{ type: 'text', text }`).
  * Returns a new array; the input isn't modified.
  */
-export function withContextBlock(contents: GeminiContent[], contextBlock: string): GeminiContent[] {
-  const contextPart = { text: contextBlock };
+export function withContextBlock<P, T extends ChatTurn<P>>(
+  contents: T[],
+  contextBlock: string,
+  toPart: (text: string) => P = (text) => ({ text }) as P,
+): T[] {
+  const contextPart = toPart(contextBlock);
   const [first, ...rest] = contents;
   if (first && first.role === "user") {
     return [{ ...first, parts: [contextPart, ...first.parts] }, ...rest];
   }
-  return [{ role: "user", parts: [contextPart] }, ...contents];
-}
-
-/** Token counts from a Gemini response's `usageMetadata`; null where Gemini didn't report one. */
-export interface GeminiUsage {
-  promptTokenCount: number | null;
-  cachedContentTokenCount: number | null;
-  candidatesTokenCount: number | null;
-  thoughtsTokenCount: number | null;
-}
-
-export function extractUsage(usageMetadata: any): GeminiUsage | null {
-  if (!usageMetadata || typeof usageMetadata !== "object") return null;
-  const num = (v: unknown) => (typeof v === "number" ? v : null);
-  return {
-    promptTokenCount: num(usageMetadata.promptTokenCount),
-    cachedContentTokenCount: num(usageMetadata.cachedContentTokenCount),
-    candidatesTokenCount: num(usageMetadata.candidatesTokenCount),
-    thoughtsTokenCount: num(usageMetadata.thoughtsTokenCount),
-  };
+  return [{ role: "user", parts: [contextPart] } as T, ...contents];
 }

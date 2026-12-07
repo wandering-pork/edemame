@@ -2,9 +2,11 @@ import type { IncomingMessage, ServerResponse } from "http";
 import { getUserManualContext } from "./_lib/userManual";
 import { searchGithubIssues } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
-import { AI_BUSY_MESSAGE, GeminiStreamTimeout, geminiDeadline, geminiFailure, readGeminiStream, streamGemini } from "./_lib/gemini";
-import { MAX_ISSUES_PER_SESSION, buildContextBlock, buildSystemPrompt, extractUsage, withContextBlock } from "./_lib/focusChatPrompt";
-import { trackAiCall, type AiCallTracker } from "./_lib/logAiCall";
+import {
+  AI_BUSY_MESSAGE, AiStreamTimeout, aiDeadline, aiFailure, isAiConfigured, stream, trackAiCall,
+  type AiCallTracker, type AiMessage, type AiPart, type AiTool, type AiToolCall,
+} from "./_lib/ai";
+import { MAX_ISSUES_PER_SESSION, buildContextBlock, buildSystemPrompt, withContextBlock } from "./_lib/focusChatPrompt";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -21,89 +23,86 @@ interface VercelResponse extends ServerResponse {
 // nicety, not a security control) lives in api/_lib/focusChatPrompt.ts with the prompt it steers.
 
 // Safety valve on the search -> draft function-calling loop so a confused
-// model can't spin forever burning Gemini calls on one chat turn.
+// model can't spin forever burning AI calls on one chat turn.
 const MAX_TOOL_TURNS = 4;
 
 // ---------------------------------------------------------------------------
-// Gemini function-calling tool declarations. The model decides for itself
-// (per the system prompt below) when a chat turn looks like a defect or
-// feature request rather than a normal product question, and calls these
-// tools accordingly. The backend executes them; `draft_github_issue` never
-// results in an actual GitHub write here — filing only happens from the
-// separate, user-confirmed api/file-github-issue.ts endpoint.
+// Function-calling tool declarations. The model decides for itself (per the
+// system prompt) when a chat turn looks like a defect or feature request rather
+// than a normal product question, and calls these tools accordingly. The
+// backend executes them; `draft_github_issue` never results in an actual GitHub
+// write here — filing only happens from the separate, user-confirmed
+// api/file-github-issue.ts endpoint.
 // ---------------------------------------------------------------------------
-const tools = [
+const tools: AiTool[] = [
   {
-    functionDeclarations: [
-      {
-        name: "search_github_issues",
-        description:
-          "Search existing GitHub issues in this project's repo for a possible duplicate of the defect or feature request the user just described. Call this BEFORE drafting a new issue, using a few keywords from the user's description.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            query: {
-              type: "STRING",
-              description: "Short keyword search query describing the defect or feature (e.g. 'passport scanner crash upload').",
-            },
-          },
-          required: ["query"],
+    name: "search_github_issues",
+    description:
+      "Search existing GitHub issues in this project's repo for a possible duplicate of the defect or feature request the user just described. Call this BEFORE drafting a new issue, using a few keywords from the user's description.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Short keyword search query describing the defect or feature (e.g. 'passport scanner crash upload').",
         },
       },
-      {
-        name: "draft_github_issue",
-        description:
-          "Draft a new GitHub issue for a defect or feature request that was NOT found by search_github_issues. This does not file the issue — it only prepares a draft for the user to review and confirm.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            title: {
-              type: "STRING",
-              description: "Issue title, formatted as 'Potential defect: [summary]' or 'New feature request: [summary]'.",
-            },
-            body: {
-              type: "STRING",
-              description: "Issue body in markdown: what the user described, why it looks like a defect/feature gap against the User Manual, and any relevant case-context details (no client-identifying details).",
-            },
-          },
-          required: ["title", "body"],
+      required: ["query"],
+    },
+  },
+  {
+    name: "draft_github_issue",
+    description:
+      "Draft a new GitHub issue for a defect or feature request that was NOT found by search_github_issues. This does not file the issue — it only prepares a draft for the user to review and confirm.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: {
+          type: "string",
+          description: "Issue title, formatted as 'Potential defect: [summary]' or 'New feature request: [summary]'.",
+        },
+        body: {
+          type: "string",
+          description: "Issue body in markdown: what the user described, why it looks like a defect/feature gap against the User Manual, and any relevant case-context details (no client-identifying details).",
         },
       },
-    ],
+      required: ["title", "body"],
+    },
   },
 ];
 
-/** Thrown when Gemini didn't succeed, carrying its status so the handler can answer properly. */
-class GeminiCallError extends Error {
+/** Thrown when the AI call didn't succeed, carrying its status so the handler can answer properly. */
+class AiCallError extends Error {
   constructor(public status: number) {
-    super(`Gemini API request failed (${status})`);
+    super(`AI request failed (${status})`);
   }
 }
 
 /**
- * Starts one streamed Gemini turn and records it on the ledger tracker (success or not). Throws
- * GeminiCallError if no model would answer.
+ * Starts one streamed turn. The AI layer records it on the ledger tracker (success or not).
+ * Throws AiCallError if no model would answer.
  */
-async function startGeminiTurn(
-  apiKey: string, systemPrompt: string, contents: any[], deadline: number, signal: AbortSignal, aiCall: AiCallTracker,
+async function startTurn(
+  systemPrompt: string, messages: AiMessage[], deadline: number, signal: AbortSignal, aiCall: AiCallTracker,
 ) {
-  const response = await streamGemini(apiKey, {
-    systemInstruction: { parts: [{ text: systemPrompt }] },
-    contents,
+  const turn = await stream({
+    feature: "edie",
+    system: systemPrompt,
+    messages,
     tools,
-    generationConfig: {
-      // Gemini counts thinking tokens against this cap, so it's set high enough that a long think
-      // can't leave the visible reply cut short or empty.
-      maxOutputTokens: 8192,
-    },
-  }, { deadline, signal });
-  aiCall.addCall(response);
+    // Gemini counts thinking tokens against this cap, so it's set high enough that a long think
+    // can't leave the visible reply cut short or empty.
+    maxOutputTokens: 8192,
+    deadline,
+    signal,
+    log: aiCall,
+  });
 
-  if (!response.ok) {
-    throw new GeminiCallError(response.status);
+  if (!turn.ok) {
+    throw new AiCallError(turn.status);
   }
 
-  return response;
+  return turn;
 }
 
 const msSince = (start: number) => Math.round(performance.now() - start);
@@ -115,7 +114,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Focus Mode chat is only reachable from inside the authenticated app shell
   // (see CLAUDE.md's Authentication Flow), and this endpoint calls the GitHub
-  // Search API with the shared GITHUB_ISSUES_TOKEN and burns Gemini calls per
+  // Search API with the shared GITHUB_ISSUES_TOKEN and burns AI calls per
   // turn -- require a verified Supabase session before doing either.
   const auth = await verifySupabaseUser(req.headers);
   if (!auth) {
@@ -128,39 +127,40 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: "Missing messages array" });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  if (!isAiConfigured("edie")) {
     return res.status(500).json({ error: "API key not configured" });
   }
 
   const filedCount = typeof issuesFiledInSession === "number" ? issuesFiledInSession : 0;
   const userManualContext = getUserManualContext();
-  // Identical for every user, case and turn, so Gemini can reuse it as a cached prefix. The parts
+  // Identical for every user, case and turn, so the provider can reuse it as a cached prefix. The parts
   // that vary (open case, remaining issue slots) go in a <context> block at the start of the
   // conversation instead.
   const systemPrompt = buildSystemPrompt(userManualContext);
 
-  // Convert chat history to Gemini `contents` format, with the context block ahead of it.
-  const history = messages.map((m: { role: string; content: string }) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }],
+  // Chat history as AI-layer messages, with the context block ahead of it.
+  const history: AiMessage[] = messages.map((m: { role: string; content: string }) => ({
+    role: m.role === "assistant" ? "assistant" : "user",
+    parts: [{ type: "text", text: m.content }],
   }));
-  const contents: any[] = withContextBlock(history, buildContextBlock(caseContext, filedCount));
+  const conversation: AiMessage[] = withContextBlock(
+    history, buildContextBlock(caseContext, filedCount), (text): AiPart => ({ type: "text", text }),
+  );
 
   // One deadline across every turn of the tool loop below, so a slow multi-step reply still
   // finishes well inside Vercel's function limit instead of being killed mid-way.
-  const deadline = geminiDeadline();
+  const deadline = aiDeadline();
   const requestStart = performance.now();
 
   // One `ai_call` ledger event for the whole request (U.3): every tool-loop turn's usage summed,
-  // `metadata.turns` = Gemini calls made. Written after the stream is done but before the response
+  // `metadata.turns` = AI calls made. Written after the stream is done but before the response
   // ends (Vercel may freeze the function once it has), and on Stop/abort/failure too, with whatever
   // usage had been reported. The request carries no caseId (only free-text case context), so none
   // is logged.
   const aiCall = trackAiCall(auth.userId, "edie", { includeTurns: true });
 
   // When the person clicks Stop (or closes the chat) the browser drops the connection. Stop asking
-  // Gemini then, rather than paying for a reply nobody will read.
+  // the model then, rather than paying for a reply nobody will read.
   const clientGone = new AbortController();
   res.on("close", () => {
     if (!res.writableEnded) clientGone.abort();
@@ -173,7 +173,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   //   {"type":"done"}                       finished
   //   {"type":"error","error":"..."}        failed partway; `error` is safe to show as-is
   // The stream only opens once there's something to send. A failure before that (including a
-  // first Gemini turn that never answers) is still a plain JSON error with a status, which the UI
+  // first AI turn that never answers) is still a plain JSON error with a status, which the UI
   // already turns into the "AI is busy" message.
   let streaming = false;
   const send = (event: Record<string, unknown>) => {
@@ -202,36 +202,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       turn++;
       const turnStart = performance.now();
       if (clientGone.signal.aborted) break;
-      const response = await startGeminiTurn(apiKey, systemPrompt, contents, deadline, clientGone.signal, aiCall);
+      const reply = await startTurn(systemPrompt, conversation, deadline, clientGone.signal, aiCall);
 
-      // Everything the model produced this turn, kept verbatim for the follow-up turn: on Gemini 3
-      // a function-call part carries a `thoughtSignature` that must be passed back unchanged.
-      const modelParts: any[] = [];
-      let functionCall: { name: string; args: any } | null = null;
+      // Everything the model produced this turn, kept verbatim for the follow-up turn: the AI
+      // layer's parts carry provider data (on Gemini 3, a function call's `thoughtSignature`) that
+      // must be passed back unchanged.
+      let modelParts: AiPart[] = [];
+      let functionCall: AiToolCall | null = null;
       let firstChunkMs: number | null = null;
       let turnHadText = false;
-      let usageMetadata: unknown = null;
+      let usage: unknown = null;
 
-      for await (const chunk of readGeminiStream(response, { deadline, signal: clientGone.signal })) {
+      for await (const event of reply.events()) {
         if (firstChunkMs === null) firstChunkMs = msSince(turnStart);
-        // Gemini repeats usageMetadata on stream chunks; the last one has the turn's final counts.
-        if (chunk.usageMetadata) {
-          usageMetadata = chunk.usageMetadata;
-          aiCall.setUsage(chunk.usageMetadata);
-        }
-        const parts: any[] = chunk.candidates?.[0]?.content?.parts || [];
-        for (const part of parts) {
-          if (part.thought) continue; // thought summaries aren't part of the reply
-          modelParts.push(part);
-          if (part.functionCall) {
-            functionCall ??= { name: part.functionCall.name, args: part.functionCall.args };
-          } else if (typeof part.text === "string" && part.text) {
-            // Text written before a tool call ("Let me check…") is shown too; keep it apart from
-            // what the model writes after the tool result.
-            if (!turnHadText && sentText) sendText("\n\n");
-            sendText(part.text);
-            turnHadText = true;
-          }
+        if (event.type === "usage") {
+          usage = event.usage;
+        } else if (event.type === "tool_call") {
+          functionCall ??= event.call;
+        } else if (event.type === "text") {
+          // Text written before a tool call ("Let me check…") is shown too; keep it apart from
+          // what the model writes after the tool result.
+          if (!turnHadText && sentText) sendText("\n\n");
+          sendText(event.text);
+          turnHadText = true;
+        } else if (event.type === "done") {
+          modelParts = event.result.parts;
         }
       }
       // Where the time goes, per turn: waiting for the model to start, then writing.
@@ -240,15 +235,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           (functionCall ? `, called ${functionCall.name}` : ""),
       );
       // Token counts only (no prompt or reply text), so the prompt-cache hit rate can be checked in
-      // the Vercel logs: cachedContentTokenCount should be close to the manual's size on a warm cache.
-      const usage = extractUsage(usageMetadata);
+      // the Vercel logs: cachedTokens should be close to the manual's size on a warm cache.
       if (usage) console.info(`[focus-chat] turn ${turn} usage`, JSON.stringify(usage));
 
       if (!functionCall || clientGone.signal.aborted) break;
 
       // Record the model's function-call turn so the follow-up function
       // response is grounded in the same conversation.
-      contents.push({ role: "model", parts: modelParts });
+      conversation.push({ role: "assistant", parts: modelParts });
       const { name, args } = functionCall;
 
       if (name === "draft_github_issue" && typeof args?.title === "string" && typeof args?.body === "string") {
@@ -271,9 +265,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           results = { error: "search_failed" };
         }
         console.log(`[focus-chat] GitHub search: ${msSince(searchStart)}ms`);
-        contents.push({
-          role: "function",
-          parts: [{ functionResponse: { name, response: { results } } }],
+        conversation.push({
+          role: "tool",
+          parts: [{ type: "tool_result", name, result: { results } }],
         });
         continue;
       }
@@ -307,10 +301,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // If the success path already started its write (a send failing after that), this returns it.
     const logged = aiCall.finish(false);
     console.error(`Focus chat error (turn ${turn}, after ${msSince(requestStart)}ms):`, error);
-    const busy = error instanceof GeminiStreamTimeout || error instanceof GeminiCallError;
+    const busy = error instanceof AiStreamTimeout || error instanceof AiCallError;
     if (streaming) {
-      const message = error instanceof GeminiCallError
-        ? geminiFailure(error.status).body.error
+      const message = error instanceof AiCallError
+        ? aiFailure(error.status).body.error
         : busy ? AI_BUSY_MESSAGE : "Failed to generate response";
       send({ type: "error", error: message });
       await logged;
@@ -318,11 +312,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
     await logged;
-    if (error instanceof GeminiCallError) {
-      const failure = geminiFailure(error.status);
+    if (error instanceof AiCallError) {
+      const failure = aiFailure(error.status);
       return res.status(failure.status).json(failure.body);
     }
-    if (error instanceof GeminiStreamTimeout) {
+    if (error instanceof AiStreamTimeout) {
       return res.status(503).json({ error: AI_BUSY_MESSAGE, code: "ai_busy" });
     }
     return res.status(500).json({ error: "Failed to generate response" });

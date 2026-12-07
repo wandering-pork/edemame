@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
-import { callGemini, geminiFailure } from "./_lib/gemini";
-import { trackAiCall } from "./_lib/logAiCall";
+import { aiFailure, generate, isAiConfigured, trackAiCall } from "./_lib/ai";
 
 interface VercelRequest extends IncomingMessage {
   method: string;
@@ -32,8 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: "Missing image data" });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  if (!isAiConfigured("passport_scan")) {
     return res.status(500).json({ error: "API key not configured" });
   }
 
@@ -53,34 +51,22 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
 
   // One `ai_call` ledger event per request (U.3), written before the response is sent: see
   // api/_lib/logAiCall.ts for why. Token counts and ids only: never the image or what was read
-  // from it. `ok` means Gemini gave a parseable answer (a photo with no passport in it still is).
+  // from it. `ok` means the model gave a parseable answer (a photo with no passport in it still is).
+  // The AI layer records the call on the tracker; the handler finishes it.
   const aiCall = trackAiCall(auth.userId, "passport_scan");
 
   try {
-    const requestBody = {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: prompt },
-            {
-              inlineData: {
-                mimeType: mimeType,
-                data: imageBase64,
-              },
-            },
-          ],
-        },
-      ],
-    };
+    const reply = await generate({
+      feature: "passport_scan",
+      messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }],
+      images: [{ mimeType, data: imageBase64 }],
+      log: aiCall,
+    });
 
-    const response = await callGemini(apiKey, requestBody);
-    aiCall.addCall(response);
-
-    if (!response.ok) {
+    if (!reply.ok) {
       // This endpoint reports failures as 200 + success:false (ocrService reads `error`), so keep
-      // that shape and only swap in the plain-words "busy" message when Gemini was overloaded.
-      const failure = geminiFailure(response.status);
+      // that shape and only swap in the plain-words "busy" message when the AI was overloaded.
+      const failure = aiFailure(reply.status);
       await aiCall.finish(false);
       return res.status(200).json({
         success: false,
@@ -88,10 +74,7 @@ Use empty string for fields you cannot read. Return ONLY the JSON object.`;
       });
     }
 
-    const data = await response.json();
-    aiCall.setUsage(data.usageMetadata);
-    const responseText =
-      data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    const responseText = reply.text || "{}";
 
     // Parse JSON response
     let extractedData;

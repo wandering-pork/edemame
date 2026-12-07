@@ -3,7 +3,6 @@ import {
   MAX_ISSUES_PER_SESSION,
   buildContextBlock,
   buildSystemPrompt,
-  extractUsage,
   withContextBlock,
 } from './focusChatPrompt';
 
@@ -70,14 +69,5 @@ describe('withContextBlock', () => {
     const history = [{ role: 'model', parts: [{ text: 'hello' }] }];
     expect(withContextBlock(history, 'c')).toEqual([{ role: 'user', parts: [{ text: 'c' }] }, ...history]);
     expect(withContextBlock([], 'c')).toEqual([{ role: 'user', parts: [{ text: 'c' }] }]);
-  });
-});
-
-describe('extractUsage', () => {
-  it('keeps only the token counts, null where missing', () => {
-    expect(
-      extractUsage({ promptTokenCount: 16000, cachedContentTokenCount: 15000, candidatesTokenCount: 200, totalTokenCount: 16300 }),
-    ).toEqual({ promptTokenCount: 16000, cachedContentTokenCount: 15000, candidatesTokenCount: 200, thoughtsTokenCount: null });
-    expect(extractUsage(undefined)).toBeNull();
   });
 });
