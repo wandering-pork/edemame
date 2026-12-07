@@ -11,7 +11,7 @@ export interface KeepaliveDeps {
 
 /**
  * Pings Supabase so the free-tier project doesn't auto-pause after a week of
- * no API activity. Served at GET /api/cron/keepalive by api/cron/[job].ts (the
+ * no API activity. Served at GET /api/cron/keepalive by api/cron.ts (the
  * old /api/keepalive URL is rewritten there in vercel.json, so it keeps
  * working); Vercel Cron calls it on a schedule (see vercel.json).
  * Auth follows Vercel's documented cron pattern (CRON_SECRET env var checked

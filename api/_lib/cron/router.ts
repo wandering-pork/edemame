@@ -1,4 +1,4 @@
-// Dispatcher behind api/cron/[job].ts: one Vercel function serving every cron
+// Dispatcher behind api/cron.ts: one Vercel function serving every cron
 // job, to stay under the Hobby plan's 12-function limit (see api/_lib/routeParam.ts).
 //
 //   GET /api/cron/keepalive       -> keepalive.ts   (CRON_SECRET optional)

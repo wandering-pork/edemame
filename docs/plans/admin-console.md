@@ -16,7 +16,7 @@ table, no separate deployment.**
 | Piece | Where |
 |---|---|
 | Screen | `/admin` in the same SPA (`src/pages/admin/AdminConsole.tsx`, `AdminScreens.tsx`), lazy-loaded, rendered by `App.tsx` **outside** `AuthProvider`/`ProtectedRoute`/the app shell. Linked from nowhere. |
-| Routing | One Vercel function, `api/admin/[action].ts`, serves every `/api/admin/*` URL (Hobby plan: 12 functions max). `api/_lib/admin/router.ts` reads the action (`req.query.action`, else the `req.url` path segment) and dispatches; unknown action → 404. |
+| Routing | One Vercel function, `api/admin.ts`, serves every `/api/admin/*` URL (Hobby plan: 12 functions max). `api/_lib/admin/router.ts` reads the action (`req.query.action`, else the `req.url` path segment) and dispatches; unknown action → 404. |
 | Sign-in | `api/_lib/adminAuth.ts` + `api/_lib/admin/login.ts` / `logout.ts` / `me.ts` |
 | Reports | `api/_lib/admin/overview.ts`, `accounts.ts` (+ `?format=csv`), `account.ts`, `aiCosts.ts` (`/api/admin/ai-costs`), `alerts.ts`, shared plumbing in `api/_lib/adminReports.ts` |
 | Data | `supabase/migrations/20261208000000_admin_reports.sql` |

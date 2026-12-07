@@ -1,4 +1,4 @@
-// Dispatcher behind api/admin/[action].ts: one Vercel function serving every
+// Dispatcher behind api/admin.ts: one Vercel function serving every
 // /api/admin/* endpoint, to stay under the Hobby plan's 12-function limit (see
 // api/_lib/routeParam.ts). Public URLs are unchanged:
 //

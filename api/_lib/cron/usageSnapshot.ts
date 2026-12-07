@@ -17,7 +17,7 @@ export function utcDate(d: Date): string {
 
 /**
  * Daily usage snapshot (Usage tracking U.5, docs/plans/usage-tracking-and-ai-costs.md).
- * Served at GET /api/cron/usage-snapshot by api/cron/[job].ts; Vercel Cron
+ * Served at GET /api/cron/usage-snapshot by api/cron.ts; Vercel Cron
  * calls it at 17:00 UTC (see vercel.json). Auth follows
  * keepalive's CRON_SECRET pattern (api/_lib/cron/keepalive.ts), except it fails closed: this
  * endpoint runs a service-role write, so with CRON_SECRET unset it refuses

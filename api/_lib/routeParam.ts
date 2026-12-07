@@ -1,10 +1,10 @@
-// Reads the dynamic segment of a consolidated `[param].ts` Vercel function
-// (api/admin/[action].ts, api/cron/[job].ts).
+// Reads the dynamic segment of a consolidated Vercel function (one file + a vercel.json rewrite)
+// (api/admin.ts, api/cron.ts).
 //
 // Why these exist: the Vercel Hobby plan allows at most 12 serverless
 // functions per deployment, and every .ts file under api/ (outside a path
 // segment starting with `_`) counts as one. Related endpoints therefore share
-// one `[param].ts` function that dispatches to handlers in api/_lib/, keeping
+// one function (a single file plus a vercel.json rewrite passing the action as a query parameter) that dispatches to handlers in api/_lib/, keeping
 // every public URL the same. api/_tests/functionCount.test.ts guards the limit.
 //
 // Vercel passes the dynamic segment in req.query[name] for Node functions; as

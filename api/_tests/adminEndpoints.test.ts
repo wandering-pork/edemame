@@ -1,13 +1,13 @@
-// Tests for the admin report endpoints (api/admin/[action].ts -> api/_lib/admin/*.ts)
+// Tests for the admin report endpoints (api/admin.ts -> api/_lib/admin/*.ts)
 // and api/_lib/adminReports.ts. Every request goes through the real dispatcher
-// (createAdminRouter), the same code api/admin/[action].ts exports.
+// (createAdminRouter), the same code api/admin.ts exports.
 // Lives in api/_tests/ because Vercel deploys every .ts file under api/admin/ as a function.
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { COOKIE_NAME, readAdminConfig, signSession, type AdminConfig } from '../_lib/adminAuth';
 import { csvField, parseAccountRef, parseMonth, parseRange, toCsv, type RestFn } from '../_lib/adminReports';
 import { ACCOUNT_CSV_COLUMNS } from '../_lib/admin/accounts';
 import { adminActionFor, createAdminRouter, type AdminRouterDeps } from '../_lib/admin/router';
-import adminFunction from '../admin/[action]';
+import adminFunction from '../admin';
 
 // Test-only fixture values, not real credentials.
 const ENV = {
@@ -35,7 +35,7 @@ function req(query: Record<string, string> = {}, cookie: string | null = GOOD_CO
   return { method, headers, query };
 }
 
-/** A handler for one action, dispatched the way Vercel does it: the [action] segment in req.query.action. */
+/** A handler for one action, dispatched the way Vercel does it: the action in req.query.action (vercel.json rewrites /api/admin/:action to /api/admin?action=:action). */
 const adminAction = (action: string) => (d: AdminRouterDeps) => {
   const router = createAdminRouter(d);
   return (r: any, res: any) => router({ ...r, query: { ...r.query, action } }, res);
@@ -270,7 +270,7 @@ describe('param parsers', () => {
   });
 });
 
-describe('api/admin/[action].ts dispatch', () => {
+describe('api/admin.ts dispatch', () => {
   it('exports the router as the default function', () => {
     expect(typeof adminFunction).toBe('function');
   });

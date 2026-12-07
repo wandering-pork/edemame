@@ -1,11 +1,11 @@
-// Tests for api/cron/[job].ts: the dispatcher (api/_lib/cron/router.ts) and its
+// Tests for api/cron.ts: the dispatcher (api/_lib/cron/router.ts) and its
 // usage-snapshot and keepalive jobs (api/_lib/cron/). Lives in api/_tests/ (not
 // next to the handlers) because Vercel would deploy any .ts file under api/cron/
 // as a function.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { utcDate, type RestFn } from '../_lib/cron/usageSnapshot';
 import { createCronRouter, cronJobFor } from '../_lib/cron/router';
-import cronFunction from '../cron/[job]';
+import cronFunction from '../cron';
 
 const SECRET = 'cron-secret';
 const NOW = new Date('2026-12-07T17:00:05Z');
@@ -156,7 +156,7 @@ describe('keepalive cron', () => {
   });
 });
 
-describe('api/cron/[job].ts dispatch', () => {
+describe('api/cron.ts dispatch', () => {
   it('exports the router as the default function', () => {
     expect(typeof cronFunction).toBe('function');
   });

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
 
-/** The request/response shapes the cron handlers (api/cron/[job].ts) use. */
+/** The request/response shapes the cron handlers (api/cron.ts) use. */
 export interface CronRequest extends IncomingMessage {
   method?: string;
   query?: Record<string, string | string[] | undefined>;
