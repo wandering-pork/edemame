@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
-import { aiFailure, generate, isAiConfigured, trackAiCall, type AiCallTracker } from "./_lib/ai";
+import { aiFailure, generate, isAiConfigured } from "./_lib/ai";
+import { beginAiTurn, sendAiTurnRefusal, type AiTurn } from "./_lib/aiLimits";
 import {
   TASK_ADDITIONS_SCHEMA, TASK_ADDITIONS_SYSTEM, TASK_PLAN_SCHEMA, TASK_PLAN_SYSTEM,
   buildTaskAdditionsPrompt, buildTaskPlanPrompt, type TaskAdditionsParams, type TaskPlanParams,
@@ -47,20 +48,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: "API key not configured" });
   }
 
-  // One `ai_call` ledger event per request (U.3), written before the response is sent: see
-  // api/_lib/logAiCall.ts for why. The AI layer records the call on the tracker; the handler
-  // finishes it. Neither mode's request carries a caseId, so none is logged.
+  // Kill switch and limits (E2, api/_lib/aiLimits.ts): both modes count against the `task_plan`
+  // limit ("Suggest extra tasks" is task planning too), while the ledger keeps them apart by feature.
+  // 503 when AI is switched off, 429 + Retry-After when a limit is used up.
+  // `turn.finish()` writes the `ai_call` ledger event (U.3) and completes the `ai_turns` row, before
+  // the response is sent: see api/_lib/logAiCall.ts for why. Neither mode's request carries a
+  // caseId, so none is logged.
+  const begun = await beginAiTurn(auth, "task_plan", { feature });
+  if (!begun.ok) return sendAiTurnRefusal(res, begun);
+
   if (mode === "additions") {
-    return handleAdditions(res, trackAiCall(auth.userId, "task_additions"), { caseDescription, startDate, visaSubclass, workflowTitle, scheduledSteps, excludeItems });
+    return handleAdditions(res, begun.turn, { caseDescription, startDate, visaSubclass, workflowTitle, scheduledSteps, excludeItems });
   }
-  return handleLegacyPlan(res, trackAiCall(auth.userId, "task_plan"), { caseDescription, workflowDescription, startDate, visaSubclass, workflowTitle, steps, excludeItems });
+  return handleLegacyPlan(res, begun.turn, { caseDescription, workflowDescription, startDate, visaSubclass, workflowTitle, steps, excludeItems });
 }
 
 // ---------------------------------------------------------------------------
 // Legacy mode — a whole plan, one task per generated item (unchanged).
 // ---------------------------------------------------------------------------
 
-async function handleLegacyPlan(res: VercelResponse, aiCall: AiCallTracker, params: TaskPlanParams) {
+async function handleLegacyPlan(res: VercelResponse, turn: AiTurn, params: TaskPlanParams) {
   const prompt = buildTaskPlanPrompt(params);
 
   try {
@@ -69,12 +76,12 @@ async function handleLegacyPlan(res: VercelResponse, aiCall: AiCallTracker, para
       system: TASK_PLAN_SYSTEM,
       messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }],
       jsonSchema: TASK_PLAN_SCHEMA,
-      log: aiCall,
+      log: turn.tracker,
     });
 
     if (!reply.ok) {
       const failure = aiFailure(reply.status);
-      await aiCall.finish(false);
+      await turn.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
@@ -88,11 +95,11 @@ async function handleLegacyPlan(res: VercelResponse, aiCall: AiCallTracker, para
       generatedData = jsonMatch ? JSON.parse(jsonMatch[0]) : [];
     }
 
-    await aiCall.finish(true);
+    await turn.finish(true);
     return res.status(200).json(generatedData);
   } catch (error) {
     console.error("AI error:", error);
-    await aiCall.finish(false);
+    await turn.finish(false);
     return res.status(500).json({ error: "Failed to generate tasks" });
   }
 }
@@ -102,7 +109,7 @@ async function handleLegacyPlan(res: VercelResponse, aiCall: AiCallTracker, para
 // template's own deterministically-scheduled steps don't already cover.
 // ---------------------------------------------------------------------------
 
-async function handleAdditions(res: VercelResponse, aiCall: AiCallTracker, params: TaskAdditionsParams) {
+async function handleAdditions(res: VercelResponse, turn: AiTurn, params: TaskAdditionsParams) {
   const prompt = buildTaskAdditionsPrompt(params);
 
   try {
@@ -111,12 +118,12 @@ async function handleAdditions(res: VercelResponse, aiCall: AiCallTracker, param
       system: TASK_ADDITIONS_SYSTEM,
       messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }],
       jsonSchema: TASK_ADDITIONS_SCHEMA,
-      log: aiCall,
+      log: turn.tracker,
     });
 
     if (!reply.ok) {
       const failure = aiFailure(reply.status);
-      await aiCall.finish(false);
+      await turn.finish(false);
       return res.status(failure.status).json(failure.body);
     }
 
@@ -130,11 +137,11 @@ async function handleAdditions(res: VercelResponse, aiCall: AiCallTracker, param
       parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : { additions: [] };
     }
 
-    await aiCall.finish(true);
+    await turn.finish(true);
     return res.status(200).json({ additions: Array.isArray(parsed.additions) ? parsed.additions : [] });
   } catch (error) {
     console.error("AI error:", error);
-    await aiCall.finish(false);
+    await turn.finish(false);
     return res.status(500).json({ error: "Failed to generate task suggestions" });
   }
 }

@@ -4,9 +4,10 @@ import { prepareHistory, validateCaseContext } from "./_lib/edieInput";
 import { searchGithubIssues } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
 import {
-  AI_BUSY_MESSAGE, AiStreamTimeout, aiDeadline, aiFailure, isAiConfigured, stream, trackAiCall,
+  AI_BUSY_MESSAGE, AiStreamTimeout, aiDeadline, aiFailure, isAiConfigured, stream,
   type AiCallTracker, type AiMessage, type AiPart, type AiToolCall,
 } from "./_lib/ai";
+import { aiKillSwitch, beginAiTurn, sendAiTurnRefusal } from "./_lib/aiLimits";
 import {
   EDIE_TOOLS as tools, MAX_ISSUES_PER_SESSION, MAX_TOOL_TURNS, buildContextBlock, buildSystemPrompt, withContextInNewestTurn,
 } from "./_lib/focusChatPrompt";
@@ -79,6 +80,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: "You must be signed in to use this chat" });
   }
 
+  // Kill switch first (AI_ENABLED / EDIE_ENABLED, E2): a switched-off Edie answers 503 to every
+  // message, and the chat replaces its message box with the notice.
+  const switchedOff = aiKillSwitch("edie");
+  if (switchedOff) return sendAiTurnRefusal(res, switchedOff);
+
   const { messages, caseContext, issuesFiledInSession, page } = req.body ?? {};
 
   // History caps (Edie guardrails E1): the last 12 messages, 4,000 characters each (the newest
@@ -113,17 +119,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     (text): AiPart => ({ type: "text", text }),
   );
 
+  // Limits (E2, api/_lib/aiLimits.ts): 40 messages an hour and 200 a day per user, plus the firm's
+  // daily token budget. Over a limit: 429 + Retry-After with a plain message the chat shows as
+  // Edie's reply. One message is one turn, however many tool-loop calls it takes.
+  // `turn.finish()` writes one `ai_call` ledger event for the whole request (U.3: every tool-loop
+  // call's usage summed, `metadata.turns` = AI calls made) and completes the `ai_turns` row. It runs
+  // after the stream is done but before the response ends (Vercel may freeze the function once it
+  // has), and on Stop/abort/failure too, with whatever usage had been reported. The request carries
+  // no caseId (only the validated case facts), so none is logged.
+  const begun = await beginAiTurn(auth, "edie", { feature: "edie", includeTurns: true });
+  if (!begun.ok) return sendAiTurnRefusal(res, begun);
+  const edieTurn = begun.turn;
+  const aiCall = edieTurn.tracker;
+
   // One deadline across every turn of the tool loop below, so a slow multi-step reply still
   // finishes well inside Vercel's function limit instead of being killed mid-way.
   const deadline = aiDeadline();
   const requestStart = performance.now();
-
-  // One `ai_call` ledger event for the whole request (U.3): every tool-loop turn's usage summed,
-  // `metadata.turns` = AI calls made. Written after the stream is done but before the response
-  // ends (Vercel may freeze the function once it has), and on Stop/abort/failure too, with whatever
-  // usage had been reported. The request carries no caseId (only the validated case facts), so none
-  // is logged.
-  const aiCall = trackAiCall(auth.userId, "edie", { includeTurns: true });
 
   // When the person clicks Stop (or closes the chat) the browser drops the connection. Stop asking
   // the model then, rather than paying for a reply nobody will read.
@@ -270,11 +282,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (clientGone.signal.aborted) {
       console.log(`[focus-chat] stopped by the user after ${msSince(requestStart)}ms (turn ${turn})`);
-      await aiCall.finish(false, { aborted: true });
+      await edieTurn.finish(false, { aborted: true });
       return;
     }
     // Started now so the write overlaps the last events; awaited before res.end().
-    const logged = aiCall.finish(true);
+    const logged = edieTurn.finish(true);
     if (draft) {
       send({ type: "issue-draft", draft });
     } else if (!sentText) {
@@ -289,11 +301,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (error) {
     if (clientGone.signal.aborted) {
       console.log(`[focus-chat] stopped by the user after ${msSince(requestStart)}ms (turn ${turn})`);
-      await aiCall.finish(false, { aborted: true });
+      await edieTurn.finish(false, { aborted: true });
       return;
     }
     // If the success path already started its write (a send failing after that), this returns it.
-    const logged = aiCall.finish(false);
+    const logged = edieTurn.finish(false);
     console.error(`Focus chat error (turn ${turn}, after ${msSince(requestStart)}ms):`, error);
     const busy = error instanceof AiStreamTimeout || error instanceof AiCallError;
     if (streaming) {

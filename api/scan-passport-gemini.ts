@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { verifySupabaseUser } from "./_lib/auth";
-import { aiFailure, generate, isAiConfigured, trackAiCall } from "./_lib/ai";
+import { aiFailure, generate, isAiConfigured } from "./_lib/ai";
+import { beginAiTurn, sendAiTurnRefusal } from "./_lib/aiLimits";
 import { PASSPORT_SCAN_PROMPT, passportFields } from "./_lib/passportPrompt";
 
 interface VercelRequest extends IncomingMessage {
@@ -38,25 +39,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const prompt = PASSPORT_SCAN_PROMPT;
 
-  // One `ai_call` ledger event per request (U.3), written before the response is sent: see
-  // api/_lib/logAiCall.ts for why. Token counts and ids only: never the image or what was read
-  // from it. `ok` means the model gave a parseable answer (a photo with no passport in it still is).
-  // The AI layer records the call on the tracker; the handler finishes it.
-  const aiCall = trackAiCall(auth.userId, "passport_scan");
+  // Kill switch and limits (E2, api/_lib/aiLimits.ts). Unlike this endpoint's other failures
+  // (200 + success:false), these keep their real status (503 / 429 + Retry-After) with `error` in
+  // the body, which ocrService already shows as-is for a non-OK response.
+  // `turn.finish()` writes the `ai_call` ledger event (U.3) and completes the `ai_turns` row, before
+  // the response is sent: see api/_lib/logAiCall.ts for why. Token counts and ids only: never the
+  // image or what was read from it. `ok` means the model gave a parseable answer (a photo with no
+  // passport in it still is). The AI layer records the call on `turn.tracker`.
+  const begun = await beginAiTurn(auth, "passport_scan", { feature: "passport_scan" });
+  if (!begun.ok) return sendAiTurnRefusal(res, begun);
+  const turn = begun.turn;
 
   try {
     const reply = await generate({
       feature: "passport_scan",
       messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }],
       images: [{ mimeType, data: imageBase64 }],
-      log: aiCall,
+      log: turn.tracker,
     });
 
     if (!reply.ok) {
       // This endpoint reports failures as 200 + success:false (ocrService reads `error`), so keep
       // that shape and only swap in the plain-words "busy" message when the AI was overloaded.
       const failure = aiFailure(reply.status);
-      await aiCall.finish(false);
+      await turn.finish(false);
       return res.status(200).json({
         success: false,
         error: failure.body.code === "ai_busy" ? failure.body.error : "Failed to process image. Please try again.",
@@ -75,14 +81,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         try {
           extractedData = JSON.parse(jsonMatch[0]);
         } catch {
-          await aiCall.finish(false);
+          await turn.finish(false);
           return res.status(200).json({
             success: false,
             error: "Could not extract passport information.",
           });
         }
       } else {
-        await aiCall.finish(false);
+        await turn.finish(false);
         return res.status(200).json({
           success: false,
           error: "Could not parse response.",
@@ -91,7 +97,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const fields = passportFields(extractedData);
-    await aiCall.finish(true);
+    await turn.finish(true);
 
     const hasData =
       fields.firstName || fields.lastName || fields.passportNumber;
@@ -109,7 +115,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   } catch (error) {
     console.error("Passport scan error:", error);
-    await aiCall.finish(false);
+    await turn.finish(false);
     return res.status(200).json({
       success: false,
       error: "An error occurred while processing the image.",

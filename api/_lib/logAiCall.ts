@@ -66,6 +66,8 @@ export interface AiCallTracker {
   setUsage(usage: AiUsage | unknown): void;
   /** Number of calls recorded so far. */
   readonly calls: number;
+  /** Token usage summed across every call recorded so far (unreported fields null). */
+  usage(): AiUsage;
   /**
    * Writes the event once: later calls return the first call's promise and change nothing. Never
    * throws; resolves within LOG_TIMEOUT_MS.
@@ -197,6 +199,9 @@ export function trackAiCall(
     },
     get calls() {
       return calls.length;
+    },
+    usage() {
+      return sumUsage(calls.map((c) => c.usage));
     },
     finish(ok, finishOptions = {}) {
       finishing ??= finishOnce(ok, finishOptions);
