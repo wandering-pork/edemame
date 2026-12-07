@@ -1434,12 +1434,27 @@ const AppRoutes: React.FC = () => {
   );
 };
 
+// The read-only admin console (docs/plans/admin-console.md). Deliberately outside AuthProvider
+// and the app shell: it has its own shared-login session (api/_lib/adminAuth.ts), never touches
+// the customer's Supabase session, and is linked from nowhere in the app. Lazy-loaded so it adds
+// nothing to the customer bundle.
+const AdminConsole = React.lazy(() => import('./pages/admin/AdminConsole'));
+
 const App: React.FC = () => {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
+      <Routes>
+        <Route path="/admin/*" element={
+          <React.Suspense fallback={null}>
+            <AdminConsole />
+          </React.Suspense>
+        } />
+        <Route path="*" element={
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        } />
+      </Routes>
     </BrowserRouter>
   );
 };
