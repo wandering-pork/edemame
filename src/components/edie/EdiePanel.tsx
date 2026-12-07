@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles, Plus, Send, Square, Github, Check, X, ChevronDown } from 'lucide-react';
 import { BrandImage } from '../BrandImage';
 import { shortcutLabel } from '../../lib/shortcutLabel';
+import { EDIE_MAX_MESSAGE_CHARS, EDIE_MESSAGE_TOO_LONG } from '../../lib/ediePage';
 import { format } from 'date-fns';
 import type { FocusChatMessage, FocusConversation } from '../../types';
 
@@ -298,6 +299,8 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
   onCancelIssueDraft,
 }) => {
   const isEmpty = !activeConv || activeConv.messages.length === 0;
+  // Same limit the server enforces (it answers 413 over it); said here before sending.
+  const tooLong = chatInput.trim().length > EDIE_MAX_MESSAGE_CHARS;
   // Once a conversation is under way the suggestions fold into one row, so
   // the chat gets the height. They unfold again for an empty chat.
   const [helpOpen, setHelpOpen] = useState(true);
@@ -432,7 +435,12 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
       </div>
 
       {/* Input */}
-      <div className="flex items-center gap-2 px-3.5 py-3 border-t border-ink/10 dark:border-plate-ink/15 flex-shrink-0">
+      {tooLong && (
+        <p id="edie-too-long" role="alert" className="px-3.5 pt-2.5 text-[11.5px] leading-snug text-red-600 dark:text-red-400 border-t border-ink/10 dark:border-plate-ink/15">
+          {EDIE_MESSAGE_TOO_LONG} ({chatInput.trim().length.toLocaleString()} now.)
+        </p>
+      )}
+      <div className={`flex items-center gap-2 px-3.5 py-3 flex-shrink-0 ${tooLong ? '' : 'border-t border-ink/10 dark:border-plate-ink/15'}`}>
         <input
           ref={inputRef}
           value={chatInput}
@@ -442,6 +450,8 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
           }}
           placeholder={placeholder}
           aria-label="Message Edie"
+          aria-invalid={tooLong || undefined}
+          aria-describedby={tooLong ? 'edie-too-long' : undefined}
           className="flex-1 min-w-0 bg-paper dark:bg-plate border border-ink/15 dark:border-plate-ink/20 rounded-lg px-3 py-2 text-[12.5px] text-ink dark:text-plate-ink-soft placeholder-ink-soft/50 dark:placeholder-plate-ink-soft/50 outline-none focus:border-edamame focus-ring transition-all"
         />
         {isSending ? (
@@ -458,7 +468,7 @@ export const EdiePanel: React.FC<EdiePanelProps> = ({
           <button
             type="button"
             onClick={onSend}
-            disabled={!chatInput.trim()}
+            disabled={!chatInput.trim() || tooLong}
             aria-label="Send"
             className="btn-press flex-shrink-0 w-8 h-8 rounded-lg bg-edamame hover:bg-edamame-600 text-white flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
           >

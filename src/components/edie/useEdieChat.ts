@@ -4,6 +4,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { useAuth } from '../../contexts/AuthContext';
 import type { FocusChatMessage, FocusConversation } from '../../types';
 import { readAiBusyMessage } from '../../lib/aiErrors';
+import {
+  EDIE_MAX_HISTORY_MESSAGES, EDIE_MAX_MESSAGE_CHARS, type EdieCaseContext, type EdiePage,
+} from '../../lib/ediePage';
 
 interface UseEdieChatOptions {
   /** Conversations are reloaded whenever this changes (e.g. the case id). */
@@ -12,8 +15,10 @@ interface UseEdieChatOptions {
   caseId: string;
   load: () => Promise<FocusConversation[]>;
   save: (conversations: FocusConversation[]) => void;
-  /** Case facts sent with every message; undefined outside a case. */
-  getCaseContext: () => string | undefined;
+  /** Case facts sent with every message (allowed fields only); undefined outside a case. */
+  getCaseContext: () => EdieCaseContext | undefined;
+  /** The page Edie is open on, which picks the user manual module Edie reads (undefined: none). */
+  page: EdiePage | undefined;
 }
 
 export interface EdieChat {
@@ -46,7 +51,7 @@ export interface EdieChat {
  * A drafted issue is never filed automatically: only `confirmIssueDraft`
  * calls `/api/file-github-issue`, the one endpoint that posts the issue.
  */
-export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: UseEdieChatOptions): EdieChat {
+export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page }: UseEdieChatOptions): EdieChat {
   const { session } = useAuth();
   const [conversations, setConversations] = useState<FocusConversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
@@ -117,7 +122,8 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
 
   const send = useCallback(async (raw: string, fromInput: boolean) => {
     const text = raw.trim();
-    if (!text || isSending) return;
+    // Over-long messages aren't sent: the chat box says so (EdiePanel) and keeps the text to edit.
+    if (!text || isSending || text.length > EDIE_MAX_MESSAGE_CHARS) return;
 
     let convId = activeConvId;
     let history = conversations.find(c => c.id === convId)?.messages ?? [];
@@ -188,19 +194,24 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({
-          messages: historyMessages.map(m => ({ role: m.role, content: m.content })),
+          // Only the newest messages: the server ignores anything older anyway.
+          messages: historyMessages.slice(-EDIE_MAX_HISTORY_MESSAGES).map(m => ({ role: m.role, content: m.content })),
           caseContext: contextRef.current(),
+          page,
           issuesFiledInSession,
         }),
         // Aborting also closes the connection, which tells the server to stop asking Gemini.
         signal: controller.signal,
       });
       if (!response.ok) {
-        const busy = await readAiBusyMessage(response);
+        // 413 (message too long) and 400 carry a message written to be shown as-is.
+        const shown = response.status === 413 || response.status === 400
+          ? await response.json().then(b => (typeof b?.error === 'string' ? b.error : null), () => null)
+          : await readAiBusyMessage(response);
         appendMessage(targetId, {
           id: uuidv4(),
           role: 'assistant',
-          content: busy ?? 'Sorry, I could not generate a response. Please try again.',
+          content: shown ?? 'Sorry, I could not generate a response. Please try again.',
           createdAt: new Date().toISOString(),
           kind: 'text',
         });
@@ -276,7 +287,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext }: Us
       if (abortRef.current === controller) abortRef.current = null;
       setIsSending(false);
     }
-  }, [isSending, activeConvId, conversations, caseId, updateConvs, appendMessage, authHeaders]);
+  }, [isSending, activeConvId, conversations, caseId, page, updateConvs, appendMessage, authHeaders]);
 
   const sendMessage = useCallback(() => send(chatInput, true), [send, chatInput]);
   const sendText = useCallback((text: string) => send(text, false), [send]);

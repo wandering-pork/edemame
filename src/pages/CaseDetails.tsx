@@ -17,6 +17,7 @@ import { CaseFilesDragList } from '../components/case-details/CaseFilesDragList'
 import { createPortal } from 'react-dom';
 import { EdiePanel, type EdieSkill, type EdieSuggestion } from '../components/edie/EdiePanel';
 import { useEdieChat } from '../components/edie/useEdieChat';
+import { firstNameOf } from '../lib/ediePage';
 import { useEdie } from '../contexts/EdieContext';
 import { EdieButton } from '../components/edie/EdieButton';
 import { CaseOverview } from '../components/case-details/CaseOverview';
@@ -343,7 +344,6 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
 
   const completedTasks = caseTasks.filter(isTaskClosed);
   const pendingTasks = caseTasks.filter(t => !isTaskClosed(t));
-  const progress = caseTasks.length > 0 ? Math.round((completedTasks.length / caseTasks.length) * 100) : 0;
 
   const hasOverdue = pendingTasks.some(t => !isWaiting(t) && new Date(t.date) < new Date());
   const uploadedCount = checklist.filter(c => c.status === 'linked' || c.status === 'verified').length;
@@ -885,16 +885,19 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     caseId: caseItem.id,
     load: () => repos.chat.getByCaseId(caseItem.id),
     save: convs => { repos.chat.setForCase(caseItem.id, convs); },
-    getCaseContext: () => [
-      `Case: ${caseItem.title}`,
-      `Client: ${client.name}`,
-      applicant && applicant.id !== client.id ? `Applicant: ${applicant.name}` : null,
-      visaSubclass ? `Visa Type: ${subclassShortLabel(visaSubclass, currentCase.visaSubstream)}` : null,
-      `Stage: ${caseStageName(currentCase.stage, phaseView)}${currentCase.onHold ? ' (on hold)' : ''}`,
-      `Progress: ${completedTasks.length}/${caseTasks.length} tasks completed (${progress}%)`,
-      pendingTasks.length > 0 ? `Next task: ${pendingTasks[0]?.title}` : null,
-      checklist.length > 0 ? `Documents: ${uploadedCount}/${checklist.length} collected` : null,
-    ].filter(Boolean).join('\n'),
+    // Allowed fields only, and the applicant's first name only (never a surname, DOB, passport or
+    // contact details). The server validates and caps every field again (api/_lib/edieInput.ts).
+    getCaseContext: () => ({
+      caseTitle: caseItem.title,
+      visaType: visaSubclass ? subclassShortLabel(visaSubclass, currentCase.visaSubstream) : undefined,
+      stage: caseStageName(currentCase.stage, phaseView),
+      onHold: !!currentCase.onHold,
+      progress: { done: completedTasks.length, total: caseTasks.length },
+      nextTaskTitle: pendingTasks[0]?.title,
+      documents: checklist.length > 0 ? { collected: uploadedCount, total: checklist.length } : undefined,
+      applicantFirstName: firstNameOf((applicant ?? client).name),
+    }),
+    page: 'case-details',
   });
 
   /** Opens Edie and sends `msg` to the case chat straight away. */
