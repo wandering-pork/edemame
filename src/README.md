@@ -59,8 +59,8 @@ Originally built with [Google AI Studio](https://ai.studio/apps/1c0e5b8b-4436-4c
 | UI Framework | React 19 |
 | Language | TypeScript 5.8 |
 | Build Tool | Vite 6 |
-| Styling | Tailwind CSS (CDN) |
-| AI | Google Gemini (`@google/genai`) |
+| Styling | Tailwind CSS v3 (compiled at build time) |
+| AI | Google Gemini (via the `api/` serverless functions) |
 | Auth | Supabase Auth (`@supabase/supabase-js`) |
 | Routing | React Router v7 |
 | Local Storage | Dexie.js (IndexedDB) + OPFS |
