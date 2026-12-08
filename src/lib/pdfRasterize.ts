@@ -29,7 +29,7 @@ function throwIfAborted(signal?: AbortSignal) {
 }
 
 async function renderAllPages(bytes: Uint8Array, dpi: number, quality: number, signal?: AbortSignal): Promise<{ jpegs: Uint8Array[]; sizes: { width: number; height: number }[] }> {
-  const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
   const jpegs: Uint8Array[] = [];
   const sizes: { width: number; height: number }[] = [];
   try {

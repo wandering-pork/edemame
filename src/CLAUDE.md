@@ -12,8 +12,8 @@ Built with [Google AI Studio](https://ai.studio/apps/1c0e5b8b-4436-4c66-8cf8-e73
 |-------|------|
 | Framework | React 19 + TypeScript 5.8 |
 | Build | Vite 6 |
-| Styling | Tailwind CSS (CDN) with custom theme |
-| AI | Google Gemini (`@google/genai`) |
+| Styling | Tailwind CSS v3, compiled at build time (`tailwind.config.js`) |
+| AI | Google Gemini, called only from the root `api/` functions |
 | Icons | `lucide-react` |
 | Dates | `date-fns` |
 | IDs | `uuid` |
@@ -28,7 +28,7 @@ npm run build     # production build
 npm run lint      # TypeScript type check (tsc --noEmit)
 ```
 
-Requires a valid `GEMINI_API_KEY` in `.env.local`. The Vite config injects it at build time via `process.env.GEMINI_API_KEY`.
+Requires a valid `GEMINI_API_KEY` in `.env.local`, read only by the root `api/` functions — it is never bundled into the frontend.
 
 For the Focus Mode chat's agentic GitHub issue filing to work end-to-end, also set `GITHUB_ISSUES_TOKEN` (server-side only, read by `api/focus-chat.ts` and `api/file-github-issue.ts`) — see the root `CLAUDE.md`'s "Agentic Issue Filing" section.
 
@@ -70,7 +70,8 @@ App.tsx (state) → props → pages/ components
 | `pages/NewCase.tsx` | Case intake form |
 | `pages/Clients.tsx` | Client CRUD |
 | `pages/Templates.tsx` | Workflow template management |
-| `vite.config.ts` | Build config, API key injection, path alias `@/*` |
+| `vite.config.ts` | Build config, path alias `@/*` (no secrets are injected into the bundle) |
+| `tailwind.config.js` / `postcss.config.js` | Build-time Tailwind (see the root `CLAUDE.md`'s "Security headers (CSP)") |
 
 Authentication (Supabase Auth, email/password) gates every route in the app — see the root-level `CLAUDE.md`'s "Authentication Flow" and "Local-First Storage" sections for the full flow. `currentUserId` is the real authenticated `user.id`. Per-user isolation in local mode is now structural rather than a filter: each user links their own folder, so there's no shared store to leak across accounts (known gap that remains: no local-mode PIN lock, so anyone with OS-level access to the linked folder can read the files directly).
 
@@ -95,7 +96,7 @@ Default seed data (hardcoded in `App.tsx`): 5 clients, 4 cases, 8 tasks, 5 visa 
 
 ## Styling Notes
 
-- Tailwind config is inline in `index.html` (CDN usage)
+- Tailwind config is `tailwind.config.js`, compiled by PostCSS at build time (no CDN — see the root `CLAUDE.md`'s "Security headers (CSP)")
 - Brand color: `#29B767` (edamame green), aliased as `edamame-*` in Tailwind config
 - Dark mode class-based (`dark:` prefix)
 - Theme and sidebar-collapsed state are stored in the Supabase `profiles` table, not `localStorage` — see root `CLAUDE.md`'s "Local-First Storage" section
