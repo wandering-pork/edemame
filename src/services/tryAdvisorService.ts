@@ -65,6 +65,21 @@ export async function runTrialCheck(params: {
   return (await response.json()) as TrialResult;
 }
 
+/**
+ * Whether the trial is open right now (GET /api/try-eligibility). null when the question itself
+ * failed: the sheet then carries on as normal and a check reports any problem as before.
+ */
+export async function fetchTrialAvailable(): Promise<boolean | null> {
+  try {
+    const response = await fetch('/api/try-eligibility', { method: 'GET', cache: 'no-store' });
+    if (!response.ok) return null;
+    const body = (await response.json().catch(() => null)) as { available?: unknown } | null;
+    return typeof body?.available === 'boolean' ? body.available : null;
+  } catch {
+    return null;
+  }
+}
+
 /** True when the applicant teaser includes the best match itself rather than only its verdict. */
 export const isFullMatch = (m: TrialMatch | { verdict: TrialVerdict }): m is TrialMatch => 'visaSubclass' in m;
 

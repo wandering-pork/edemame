@@ -20,6 +20,7 @@ import {
   type TrialMatch,
   type TrialResult,
   type TrialVerdict,
+  fetchTrialAvailable,
 } from '@/services/tryAdvisorService';
 
 /**
@@ -144,14 +145,28 @@ export const TryAdvisorSheet: React.FC<TryAdvisorSheetProps> = ({ open, onClose 
   const [problem, setProblem] = useState<TrialErrorCode | null>(null);
   const [slow, setSlow] = useState(false);
   const [asideOpen, setAsideOpen] = useState(false);
+  // Asked each time the sheet opens: null until the answer comes back (or if asking failed).
+  const [available, setAvailable] = useState<boolean | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const turnstileRef = useRef<HTMLDivElement>(null);
-  const { token, failed: turnstileFailed, reset: resetTurnstile } = useTurnstile(turnstileRef, open);
+  const { token, failed: turnstileFailed, reset: resetTurnstile } = useTurnstile(turnstileRef, open && available !== false);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
   const failedRef = useRef(false);
   failedRef.current = turnstileFailed;
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setAvailable(null);
+    void fetchTrialAvailable().then((a) => {
+      if (!cancelled) setAvailable(a);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   /* ------------------------------------------------- dialog behaviour */
   useEffect(() => {
@@ -195,7 +210,7 @@ export const TryAdvisorSheet: React.FC<TryAdvisorSheetProps> = ({ open, onClose 
     const heading = panelRef.current?.querySelector<HTMLElement>('[data-try-heading]');
     heading?.focus({ preventScroll: true });
     panelRef.current?.querySelector('.fl-try__main')?.scrollTo?.({ top: 0 });
-  }, [open, screen, step]);
+  }, [open, screen, step, available]);
 
   /* ------------------------------------------------------- the check */
   const waitForToken = async (): Promise<string | null> => {
@@ -289,7 +304,22 @@ export const TryAdvisorSheet: React.FC<TryAdvisorSheetProps> = ({ open, onClose 
         </aside>
 
         <div className="fl-try__main">
-          {screen === 'audience' && (
+          {screen === 'audience' && available === false && (
+            <>
+              <h2 id="fl-try-heading" data-try-heading tabIndex={-1} className="fl-try__h">The free trial isn’t available right now.</h2>
+              <p className="fl-try__sub">
+                You can still use the Visa Advisor with an Edamame account. If you’re checking your own visa
+                options, a registered migration agent can advise you.
+              </p>
+              <div className="fl-try__actions">
+                <button type="button" className="fl-btn" onClick={() => setScreen('signup')}>Create account</button>
+                <button type="button" className="fl-link" onClick={() => setScreen('login')}>Log in</button>
+                <a className="fl-link" href={AGENT_REGISTER_URL} target="_blank" rel="noopener noreferrer">Find a registered agent</a>
+              </div>
+            </>
+          )}
+
+          {screen === 'audience' && available !== false && (
             <>
               <h2 id="fl-try-heading" data-try-heading tabIndex={-1} className="fl-try__h">Who is this check for?</h2>
               <p className="fl-try__sub">Answer a few questions and see which Australian visa fits best. It takes about two minutes.</p>

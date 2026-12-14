@@ -58,13 +58,29 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
+// Kill switch: off unless explicitly turned on, so merging this doesn't launch it.
+const trialEnabled = () => process.env.TRY_ADVISOR_ENABLED === "true";
+
+// Everything a check needs before it can run. Turnstile, the limit counters and Gemini can still
+// fail later; this only covers what is known without calling anything.
+const trialConfigured = () =>
+  Boolean(process.env.GEMINI_API_KEY && process.env.TRY_ADVISOR_IP_SALT && serviceRoleConfigured() && turnstileConfigured());
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // GET: is the trial open right now? The sheet asks when it opens, so a visitor learns the trial
+  // is off before answering the questions, not after (UAT 01). A GET here rather than a new
+  // endpoint, because the project is at the Hobby plan's 12-function limit. It says only yes or
+  // no, never which setting is missing.
+  if (req.method === "GET") {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ available: trialEnabled() && trialConfigured() });
+  }
+
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  // Kill switch: off unless explicitly turned on, so merging this doesn't launch it.
-  if (process.env.TRY_ADVISOR_ENABLED !== "true") {
+  if (!trialEnabled()) {
     return res.status(503).json(PAUSED);
   }
 
@@ -80,7 +96,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const apiKey = process.env.GEMINI_API_KEY;
   const salt = process.env.TRY_ADVISOR_IP_SALT;
-  if (!apiKey || !salt || !serviceRoleConfigured() || !turnstileConfigured()) {
+  if (!apiKey || !salt || !trialConfigured()) {
     console.error("try-eligibility: missing configuration (GEMINI_API_KEY, TRY_ADVISOR_IP_SALT, SUPABASE_SERVICE_ROLE_KEY or TURNSTILE_SECRET_KEY)");
     return res.status(503).json(PAUSED);
   }
