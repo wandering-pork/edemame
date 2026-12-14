@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { NOT_CONFIRMED_SUBCLASS, type CasePhase, type Task, type WorkflowStep } from '../types';
-import { ensureSystemCasePhases } from './casePhases';
+import { ensureSystemCasePhases, sortCasePhases } from './casePhases';
 import {
   buildCasePhaseView,
   orderStepsByPhase,
@@ -127,13 +127,24 @@ describe('buildCasePhaseView — phase of the current task', () => {
 });
 
 describe('phaseChoicesForCase', () => {
-  it('offers the phases the case uses, defaulting to the current phase', async () => {
+  it('offers every visible phase in order, not just the ones the case uses, defaulting to the current phase', async () => {
     const p = await phases();
     const tasks = [task({ phase: 'consultation', status: 'done' }), task({ phase: 'lodged' })];
     const c = phaseChoicesForCase(tasks, p);
-    expect(c.options.map(o => o.name)).toEqual(['Consultation', 'Lodged']);
+    expect(c.options.map(o => o.ref)).toEqual(sortCasePhases(p).filter(x => !x.hidden).map(x => x.systemKey ?? x.id));
+    expect(c.options.map(o => o.ref)).toContain('prerequisites');
     expect(c.defaultRef).toBe('lodged');
     expect(c.locked).toBe(false);
+  });
+
+  it('keeps a hidden phase the case already uses, in its place, but offers no other hidden phase', async () => {
+    const p = (await phases()).map(x => (x.systemKey === 'lodged' || x.systemKey === 'decision' ? { ...x, hidden: true } : x));
+    const c = phaseChoicesForCase([task({ phase: 'lodged' })], p);
+    const refs = c.options.map(o => o.ref);
+    expect(refs).toContain('lodged');
+    expect(refs).not.toContain('decision');
+    const ranks = refs.map(r => sortCasePhases(p).findIndex(x => (x.systemKey ?? x.id) === r));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
   });
 
   it('offers every visible phase when the case has none, and only Consultation when Not Confirmed', async () => {

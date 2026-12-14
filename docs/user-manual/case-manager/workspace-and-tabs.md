@@ -110,7 +110,8 @@ usual actions (mark done, change status, edit the date, the **⋮** menu).
 
 Tasks get their stage from the Work Plan step they came from. When you add a task yourself (**Add
 task** in the case, or **New Task** on the Dashboard with a case linked) you're asked which
-**Stage** to put it in — the choices are the stages this case already uses, defaulting to its
-current stage. A **Not Confirmed** case only uses Consultation. You can change a task's stage later
+**Stage** to put it in — every stage in **Configuration → Work Plans → Stages**, in order, including ones this
+case's Work Plan doesn't use (a stage the case has no tasks in yet gets its own group once you add
+one), defaulting to the case's current stage. A **Not Confirmed** case only uses Consultation. You can change a task's stage later
 from its edit form. AI-suggested extra tasks go into the stage of the step they're anchored to, or
 the current stage.

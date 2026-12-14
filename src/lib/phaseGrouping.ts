@@ -187,10 +187,11 @@ export function buildCasePhaseView(
 }
 
 /**
- * Phases to offer when adding a task to a case: the phases the case's tasks
- * already use (in order), or every visible phase if it has none. Not
- * Confirmed cases only offer Consultation. The default is the case's current
- * phase.
+ * Phases to offer when adding a task to a case: every visible phase from
+ * Configuration, so a task can go in a stage the case's Work Plan doesn't use
+ * (Trello "Allow adding a new task for new stage"), plus any hidden phase the
+ * case's tasks already use, all in the firm's phase order. Not Confirmed cases
+ * only offer Consultation. The default is the case's current phase.
  */
 export function phaseChoicesForCase(
   tasks: Task[],
@@ -206,9 +207,11 @@ export function phaseChoicesForCase(
     };
   }
   const view = buildCasePhaseView(tasks, phases, steps, visaSubclass);
-  const options = view.hasPhases && view.groups.length > 0
-    ? view.groups.map(g => ({ ref: g.ref, name: g.name }))
-    : visibleCasePhases(phases).map(p => ({ ref: phaseRef(p), name: p.name }));
+  const refs = new Set(visibleCasePhases(phases).map(phaseRef));
+  if (view.hasPhases) for (const g of view.groups) refs.add(g.ref);
+  const options = [...refs]
+    .sort((a, b) => phaseRank(phases, a) - phaseRank(phases, b))
+    .map(ref => ({ ref, name: phaseName(phases, ref) }));
   const defaultRef = options.some(o => o.ref === view.currentPhaseRef) ? view.currentPhaseRef : options[0]?.ref ?? CONSULTATION_PHASE_KEY;
   return { options, defaultRef, locked: false };
 }
