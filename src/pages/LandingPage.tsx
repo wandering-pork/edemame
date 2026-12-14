@@ -24,10 +24,10 @@ import { validateNewPassword } from '@/lib/passwordValidation';
 type Audience = 'lawyer' | 'agency';
 
 const AUDIENCE_LINE: Record<Audience, string> = {
-  lawyer: 'Built for AU and NZ immigration law firms.',
-  agency: 'Built for AU and NZ study-abroad agencies.',
+  lawyer: 'Built for Australian immigration law firms.',
+  agency: 'Built for Australian study-abroad agencies.',
 };
-const DEFAULT_LINE = 'Built for AU and NZ immigration lawyers and study-abroad agencies.';
+const DEFAULT_LINE = 'Built for Australian immigration lawyers and study-abroad agencies.';
 
 function isAudience(value: string | null): value is Audience {
   return value === 'lawyer' || value === 'agency';
@@ -53,7 +53,7 @@ function easeOutBack(t: number) {
 
 type CaseFile = { label: string; note: string; dx: number; dy: number; rot: number };
 
-/** The five workflow templates the app actually ships with. */
+/** A sample of the built-in Work Plans the app ships with (src/lib/seedData.ts). */
 const CASE_FILES: CaseFile[] = [
   { label: 'Partner 820/801', note: 'Onshore', dx: -48, dy: 128, rot: -13 },
   { label: 'Student 500', note: 'CRICOS', dx: 52, dy: 32, rot: 10 },
@@ -72,7 +72,7 @@ const VERDICTS = [
   { name: 'Partner', code: '820/801', status: 'Unlikely', tone: 'bad', fill: 22, reason: 'Relationship does not yet meet the minimum duration.' },
 ];
 
-/** /api/generate-tasks returns titled tasks with a day offset; the app dates them. */
+/** A Work Plan's steps become dated tasks (src/lib/scheduleFromTemplate.ts). */
 const TASK_ROWS = [
   { day: 'Day 0', title: 'Open file and confirm identity documents' },
   { day: 'Day 4', title: 'Request CRICOS confirmation of enrolment' },
@@ -84,11 +84,16 @@ const TASK_ROWS = [
 const ROSTER_CHIPS = ['Medical exam', 'Checklist', 'Lodgement'];
 
 /** Real seeded document-type codes from src/lib/documentTypes.ts. */
-const FAQS = [
+const FAQS: { q: string; a: string; link?: { to: string; label: string } }[] = [
   { q: 'Can I keep my data on my own machine?', a: 'Yes. Local mode links a real folder on disk (works well inside Dropbox, OneDrive or iCloud Drive) and every case is a plain file in it. Nothing is uploaded unless you switch to cloud mode.' },
-  { q: 'Does this work for both AU and NZ?', a: 'Yes, both jurisdictions are supported with their own workflow templates and terminology, not one generic template stretched across both.' },
+  { q: 'Does this work for New Zealand too?', a: 'Not yet. Edamame is built for Australia today: the built-in visa types, Work Plans and Visa Advisor cover Australian visas. You can add your own visa types and Work Plans, and New Zealand is on our roadmap.' },
   { q: 'Can my whole team use one account?', a: 'Yes, on cloud storage. Everyone sees the same cases, activity feed, and document checklists update in real time. Local mode links one folder to one person, so team-wide access is what cloud is for.' },
   { q: 'What happens to my local data if I switch to cloud later?', a: 'Switching modes copies every case, client, and document across for you. Your local folder is left untouched afterward, so it stays as a backup.' },
+  {
+    q: 'What happens to information I send to Edie?',
+    a: 'Your question and the case details Edie needs to answer it are sent to our AI provider, Google (Gemini), to write the reply, and may be processed outside Australia. This applies in local mode too. Share only what the question needs.',
+    link: { to: '/privacy', label: 'Read our privacy policy' },
+  },
 ];
 
 /** One small icon per FAQ, matching the folder/globe/roster/switch motifs
@@ -102,7 +107,7 @@ function faqIcon(i: number) {
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
         </svg>
       );
-    case 1: // AU and NZ -> map pin
+    case 1: // which country -> map pin
       return (
         <svg viewBox="0 0 24 24" {...common}>
           <path d="M12 21s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12Z" />
@@ -117,11 +122,19 @@ function faqIcon(i: number) {
           <path d="M4 20c0-3.3 2.3-5.6 5-5.6s5 2.3 5 5.6M14.6 20c.2-2.6 1.6-4.6 3.5-5" />
         </svg>
       );
-    default: // switch storage modes -> swap arrows
+    case 3: // switch storage modes -> swap arrows
       return (
         <svg viewBox="0 0 24 24" {...common}>
           <path d="M6 8h11M17 8l-3-3M17 8l-3 3" />
           <path d="M18 16H7M7 16l3-3M7 16l3 3" />
+        </svg>
+      );
+    default: // what Edie sends -> speech bubble with a lock
+      return (
+        <svg viewBox="0 0 24 24" {...common}>
+          <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4V16h0A1.5 1.5 0 0 1 4 14.5v-8Z" />
+          <rect x="9.5" y="9.5" width="5" height="4" rx="0.8" />
+          <path d="M10.6 9.5V8.4a1.4 1.4 0 0 1 2.8 0v1.1" />
         </svg>
       );
   }
@@ -1179,6 +1192,8 @@ export default function LandingPage() {
         .fl-faqitem__body { overflow: hidden; max-height: 0; transition: max-height 260ms var(--ease); }
         .fl-faqitem[data-open="true"] .fl-faqitem__body { max-height: 260px; }
         .fl-faqitem__body p { margin: 0; padding: 0 2px 20px; font-size: 15px; line-height: 1.65; color: var(--ink-soft); max-width: 58ch; }
+        .fl-faqitem__body a { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+        .fl-faqitem__body a:hover { color: var(--accent-ink); }
 
         /* ------------------------------------------- VII · the form itself */
         .fl-start__grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 76px); align-items: start; }
@@ -1473,7 +1488,7 @@ export default function LandingPage() {
                   </h3>
                   <p className="fl-p">
                     From a qualifying verdict, open a new case with the matching
-                    workflow template already selected. The assessment is where the
+                    Work Plan already selected. The assessment is where the
                     file starts, not a separate errand.
                   </p>
                   <p style={{ margin: '22px 0 0' }}>{renderCta('fl-btn')}</p>
@@ -1576,22 +1591,23 @@ export default function LandingPage() {
                   <span className="fl-mask"><span>writes itself.</span></span>
                 </h2>
                 <p className="fl-lede">
-                  Give it the case description, the workflow guide, and a start date.
+                  Pick the visa’s Work Plan and a start date.
                 </p>
                 <p className="fl-p">
-                  It returns titled tasks with day offsets, and the app turns those
-                  into real dates on your calendar. A Student 500 matter and a
-                  Partner 820/801 matter never share a template they shouldn’t.
+                  Each step of the Work Plan becomes a dated task on your calendar,
+                  and later dates move when an earlier step finishes or a deadline
+                  is added. AI can then suggest extra tasks this particular case
+                  needs, and you accept or reject each one.
                 </p>
                 <p className="fl-p">
-                  Five Australian workflow templates ship with the app: Student 500,
-                  Skilled 190, Partner 820/801, Visitor 600 and Graduate 485. Write
-                  your own alongside them.
+                  Ten built-in Work Plans cover the main Australian visas, from
+                  Student 500 and Partner 820/801 to Skilled 189, 190 and 491.
+                  Write your own alongside them.
                 </p>
               </div>
               <figure ref={plannerMediaRef} style={{ margin: 0 }}>
                 <div className="fl-planner">
-                  <p className="fl-planner__head">Student 500 · workflow</p>
+                  <p className="fl-planner__head">Student 500 · Work Plan</p>
                   {TASK_ROWS.map((t, i) => (
                     <div key={t.title} className="fl-planner__row">
                       <span
@@ -1816,7 +1832,18 @@ export default function LandingPage() {
                       </span>
                       <span className="fl-faqitem__sign" aria-hidden="true">{open ? '−' : '+'}</span>
                     </button>
-                    <div className="fl-faqitem__body"><p>{item.a}</p></div>
+                    <div className="fl-faqitem__body">
+                      <p>
+                        {item.a}
+                        {item.link && (
+                          <>
+                            {' '}
+                            {/* Out of the tab order while the answer is collapsed (it's only clipped, not removed). */}
+                            <Link to={item.link.to} tabIndex={open ? undefined : -1}>{item.link.label}</Link>.
+                          </>
+                        )}
+                      </p>
+                    </div>
                   </div>
                 );
               })}
@@ -1994,8 +2021,8 @@ export default function LandingPage() {
             <span ref={colophonRuleRef} className="fl-colophon__rule" aria-hidden="true" />
             <p className="fl-colophon__mark">Edamame Legal Flow</p>
             <p className="fl-colophon__ask">
-              Case and task management for immigration practice in Australia and New
-              Zealand. Start with one case:{' '}
+              Case and task management for immigration practice in Australia.
+              Start with one case:{' '}
               {user ? (
                 <Link to="/dashboard">go to dashboard</Link>
               ) : (
