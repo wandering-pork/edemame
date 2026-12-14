@@ -151,3 +151,9 @@ context (`CaseDetails.tsx`) use the same words.
   would have to write.
 - Moving the stage by hand (Decision 6).
 - Bulk actions on stages that aren't current.
+- Hiding a stage for some visa types (Trello "Allow adding a new task for new stage…", item 2, a
+  "possible change"): a per-stage list of visa types it doesn't apply to, set in Configuration →
+  Work Plans → Stages, and those stages left out of the case's progress path and the add-task
+  Stage picker. Needs a new stored field on stages (a migration for the cloud table, plus the
+  local files), an editor, and filtering in both places. Waiting for the team to confirm it's
+  wanted. Items 1 and 3 of that card shipped separately.
