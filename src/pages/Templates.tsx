@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { WorkflowTemplate, WorkflowStep, StepAnchor, StepTiming, DeadlineKind, NOT_CONFIRMED_SUBCLASS } from '../types';
 import {
   Plus, Trash2, FileText, X, Sparkles, ChevronDown, ChevronUp, List,
@@ -261,6 +261,34 @@ export const Templates: React.FC<TemplatesProps> = ({ templates, currentUserId, 
   // only counts if it actually shows a timing-derived chip/typical-length
   // figure (steps.length > 0); see the note's own comment.
   const hasUnverifiedTiming = templates.some(t => (t.steps?.length ?? 0) > 0 && t.timingVerified === false);
+
+  // The form opens above the grid, so opening it from a card further down
+  // (Edit, Duplicate) would leave it off-screen. Bring it into view and move
+  // focus to its heading each time a different plan is opened. scroll-mt-24
+  // clears the app shell's sticky top bar (~65px).
+  const editorRef = useRef<HTMLDivElement>(null);
+  const editorKey = editor ? `${editor.mode}:${editor.templateId}` : null;
+  // Scrolls once the form's open animation (.modal-content, which starts it
+  // scaled down) has finished, or the target would be off by the scale; the
+  // timer covers no animation at all (reduced motion, an already-open form).
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!editorKey || !el) return;
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      el.querySelector<HTMLElement>('[data-editor-heading]')?.focus({ preventScroll: true });
+    };
+    el.addEventListener('animationend', go, { once: true });
+    const timer = window.setTimeout(go, 300);
+    return () => {
+      el.removeEventListener('animationend', go);
+      window.clearTimeout(timer);
+    };
+  }, [editorKey]);
 
   const openCreate = () => {
     setErrors([]);
@@ -576,13 +604,13 @@ export const Templates: React.FC<TemplatesProps> = ({ templates, currentUserId, 
 
       {/* Create / edit / duplicate form */}
       {editor && (
-        <div className="bg-paper-2 dark:bg-plate-card rounded-2xl shadow-sm border border-edamame/20 dark:border-edamame/15 p-6 mb-8 modal-content">
+        <div ref={editorRef} className="scroll-mt-24 bg-paper-2 dark:bg-plate-card rounded-2xl shadow-sm border border-edamame/20 dark:border-edamame/15 p-6 mb-8 modal-content">
           <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-edamame/10 dark:bg-edamame/15 text-edamame-600 flex items-center justify-center">
                 <Sparkles size={16} />
               </div>
-              <h3 className="text-base font-bold text-ink dark:text-plate-ink">
+              <h3 data-editor-heading tabIndex={-1} className="text-base font-bold text-ink dark:text-plate-ink focus:outline-none">
                 {editor.mode === 'edit' ? 'Edit Plan' : 'New Plan'}
               </h3>
             </div>
