@@ -1545,8 +1545,9 @@ export default function LandingPage() {
 
                 <p className="fl-cap" style={{ marginTop: 8, maxWidth: '46ch' }}>
                   Built for registered migration agents and immigration lawyers.
-                  The free trial gives general information, not immigration advice:
-                  AU and NZ immigration advice is regulated.
+                  Edamame currently supports Australian visa workflows. It provides
+                  general information and is not a substitute for professional
+                  immigration advice.
                 </p>
               </div>
 
