@@ -504,7 +504,7 @@ class CloudCaseNoteRepository implements ICaseNoteRepository {
 // Documents — metadata row + blob in the private 'documents' storage bucket.
 //
 // New uploads go to {firmId}/{doc.filePath} (doc.filePath is already
-// 'documents/{caseId}/{fileName}', set by components/DocumentUpload.tsx).
+// 'documents/{caseId}/{documentId}/{file name}', set by components/DocumentUpload.tsx).
 // Documents created before Step 1 · 1F live at {userId}/{doc.filePath}
 // instead — storage RLS (the firms migration) accepts both prefixes, so
 // reads/deletes try the firm path first and fall back to the legacy

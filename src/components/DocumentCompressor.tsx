@@ -15,6 +15,7 @@ import {
 } from '../lib/documentCompressor';
 import { ACCEPTED_DOCUMENT_EXTENSIONS, SUPPORTED_FORMATS_LABEL, isSupportedDocumentFile, CASE_FILES_MAX_BYTES } from '../lib/supportedFormats';
 import { createDownloadUrl, triggerDownload } from '../lib/pdfBundle';
+import { documentFilePath } from '../lib/documentRename';
 
 /**
  * Document Compressor (formerly "Auto-Packager", renamed and redesigned per
@@ -416,11 +417,12 @@ export const DocumentCompressor: React.FC<DocumentCompressorProps> = ({
     }
     setRowState(prev => ({ ...prev, [id]: { ...prev[id], name, saving: true, error: undefined } }));
     try {
+      const outDocId = uuidv4();
       const outDoc: Document = {
-        id: uuidv4(),
+        id: outDocId,
         caseId,
         fileName: name,
-        filePath: `documents/${caseId}/${name}`,
+        filePath: documentFilePath(caseId, outDocId, name),
         fileType: r.outcome.mimeType,
         fileSize: blob.size,
         uploadedAt: new Date().toISOString(),
