@@ -59,9 +59,12 @@ describe('app-wide security headers (vercel.json)', () => {
     expect(vercel.headers[0].source).toBe('/(.*)');
   });
 
-  it('only allows scripts from our own origin', () => {
+  it('only allows scripts from our own origin, plus Cloudflare Turnstile', () => {
     const csp = cspDirectives();
-    expect(csp.get('script-src')).toEqual(["'self'"]);
+    // Turnstile guards the homepage's Visa Advisor trial (src/lib/useTurnstile.ts). Its script
+    // loads only when the trial sheet opens, and it renders in an iframe from the same origin.
+    expect(csp.get('script-src')).toEqual(["'self'", 'https://challenges.cloudflare.com']);
+    expect(csp.get('frame-src')).toEqual(['https://challenges.cloudflare.com']);
     const all = [...csp.values()].flat();
     expect(all).not.toContain("'unsafe-eval'");
     expect(csp.get('default-src')).toEqual(["'self'"]);
