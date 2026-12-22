@@ -30,6 +30,10 @@ Opening a case lands you on the **Overview** tab — a one-screen summary of whe
   done too**; tasks already done or not applicable aren't touched. After **Mark N tasks done**, the
   next stage becomes current and any estimated dates after it are recalculated. **Undo** on the
   confirmation message (for about 10 seconds) puts the tasks back as they were.
+  If completing the stage would move the case to **Lodged** while checklist documents are still
+  outstanding, the confirmation says how many. You can still go ahead (**Mark N tasks done anyway**),
+  and the case stays At Risk until they're in or waived. Finishing the lodgement task on its own
+  shows the same warning as a message.
   Older cases whose tasks have no stage at all show the case lifecycle stages instead (display only)
   with the case's task list underneath.
 - **Case info** (top right) — client (and applicant, if different), visa subclass (with substream,

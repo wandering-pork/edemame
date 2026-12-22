@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Case, Client, Task, TeamMember, ActivityEvent, WorkflowTemplate } from '../types';
 import { toLocalISODate } from '../lib/dates';
+import { withoutClosedCaseLeftovers } from '../lib/closedCaseTasks';
 import { isTaskClosed } from '../lib/taskStatus';
 import { caseStageName } from '../lib/caseStageSync';
 import { buildCasePhaseView } from '../lib/phaseGrouping';
@@ -97,13 +98,14 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
 
   // Per-member open tasks, for the 3-column Team View board.
   const memberColumns = useMemo(() => {
+    const liveTasks = withoutClosedCaseLeftovers(tasks, cases);
     return teamMembers.map(m => {
-      const openTasks = tasks
+      const openTasks = liveTasks
         .filter(t => t.assignedTo === m.id && !isTaskClosed(t))
         .sort((a, b) => (a.date < b.date ? -1 : 1));
       return { member: m, openTasks };
     });
-  }, [teamMembers, tasks]);
+  }, [teamMembers, tasks, cases]);
 
   const filteredCases = useMemo(() => {
     let list = cases;

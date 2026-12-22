@@ -7,7 +7,9 @@ Clients is where you manage every applicant/client profile and see their case hi
 1. From the sidebar, open **Clients** and click **Add Client**.
 2. Fill in name, phone, email, address, passport number, expiry, and nationality — or use
    **Scan Passport** to skip the typing.
-3. Save to add the client to your list.
+3. Save to add the client to your list. Only the name is required, but an email, date of birth or
+   passport expiry that can't be right (for example an email with no @, or a birth date in the
+   future) shows a message under the field and has to be fixed or cleared before saving.
 
 ### Scan Passport (AI OCR)
 
@@ -28,9 +30,11 @@ so the list doesn't show a VEVO or visa-verified badge.
 
 Click a client's row to expand it and see **Case History** — every case linked to that client,
 with its current progress. Click a case to open it. The **Active case** in the client's row is also
-a link straight to that case. Click **Visa Check** on a client's row to jump straight to the Visa
+a link straight to that case; it shows a dash when all the client's cases are closed. Click **Visa Check** on a client's row to jump straight to the Visa
 Advisor pre-filled for that client, or **Edit** to update their profile.
 
 ## Importing clients (CSV)
 
 Click **Import** to bulk-add clients from a CSV file instead of entering them one by one.
+Dates can be DD/MM/YYYY (day first) or YYYY-MM-DD. If an email or date in the file can't be right, the
+client is still imported with that value left blank, and the last step lists what to fix by hand.

@@ -53,7 +53,8 @@ import { shouldNotifyAssignment } from './lib/assignmentNotify';
 import { describePlanSource, buildTaskPlanSummary } from './lib/planActivity';
 import type { PlanChangeResult } from './lib/visaPlanChange';
 import { buildCasePhaseView } from './lib/phaseGrouping';
-import { syncedCaseStage } from './lib/caseStageSync';
+import { entersLodged, syncedCaseStage } from './lib/caseStageSync';
+import { withoutClosedCaseLeftovers } from './lib/closedCaseTasks';
 import { canApplyRefetch, createWriteTracker, trackRepositoryWrites } from './lib/writeTracker';
 
 // ---------------------------------------------------------------------------
@@ -320,7 +321,7 @@ const AppShell: React.FC = () => {
 
     const today = toLocalISODate();
 
-    const overdueTasks = tasks.filter(t => !isTaskClosed(t) && t.date < today);
+    const overdueTasks = withoutClosedCaseLeftovers(tasks, cases).filter(t => !isTaskClosed(t) && t.date < today);
     if (overdueTasks.length === 0) return;
 
     const createMissing = async () => {
@@ -469,6 +470,9 @@ const AppShell: React.FC = () => {
   const { casePhases, loading: visaConfigLoading } = useVisaConfig();
   const stageSyncInFlight = useRef(new Set<string>());
   const stageSyncInitialPassDone = useRef(false);
+  // Cases just moved on with "Mark stage complete", whose confirm already
+  // warned about outstanding documents, so the sync below doesn't repeat it.
+  const lodgementConfirmed = useRef(new Set<string>());
   useEffect(() => {
     if (loading || visaConfigLoading || casePhases.length === 0) return;
     const logActivity = stageSyncInitialPassDone.current;
@@ -485,6 +489,8 @@ const AppShell: React.FC = () => {
       const next = syncedCaseStage(c.stage, view, casePhases);
       if (!next) continue;
       const updated: Case = { ...c, stage: next };
+      const warnOnLodge = logActivity && entersLodged(c.stage, next) && !lodgementConfirmed.current.has(c.id);
+      lodgementConfirmed.current.delete(c.id);
       stageSyncInFlight.current.add(c.id);
       repos.cases.update(updated)
         .then(() => {
@@ -496,6 +502,20 @@ const AppShell: React.FC = () => {
               subjectId: c.id,
               summary: `Case "${c.title}" moved from ${CASE_STAGE_LABELS[c.stage]} to ${CASE_STAGE_LABELS[next]} as its tasks progressed.`,
             });
+          }
+          // Finishing the lodgement task on its own (Tasks tab, Dashboard…)
+          // lodges the case with no confirm step, so say what's missing here.
+          if (warnOnLodge) {
+            repos.checklist.getByCaseId(c.id)
+              .then(items => {
+                const pending = items.filter(i => i.status === 'pending').length;
+                if (pending === 0) return;
+                toast.warning(`Lodged with ${pending} document${pending === 1 ? '' : 's'} outstanding`, {
+                  description: `${c.title} stays At risk until the checklist is complete.`,
+                  duration: 10000,
+                });
+              })
+              .catch(err => console.error('Failed to check outstanding documents', err));
           }
         })
         .catch(err => console.error('Failed to sync case stage', err))
@@ -579,6 +599,7 @@ const AppShell: React.FC = () => {
       toast.error(mode === 'complete' ? `Couldn't complete ${stageName}. Try again.` : `Couldn't undo. Try again.`);
       return;
     }
+    if (mode === 'complete') lodgementConfirmed.current.add(caseId);
     const byId = new Map(updates.map(t => [t.id, t]));
     const nextTasks = tasksRef.current.map(t => byId.get(t.id) ?? t);
     tasksRef.current = nextTasks;

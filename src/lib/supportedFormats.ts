@@ -28,6 +28,18 @@ export const SUPPORTED_FORMATS_LABEL = 'PDF, JPG, PNG, DOCX';
  */
 export const CASE_FILES_MAX_BYTES = 50 * 1024 * 1024;
 
+/**
+ * MIME type for an accepted file, worked out from its extension when the
+ * browser leaves it blank (common for .docx on a PC without Word). Cloud
+ * storage rejects a file whose type isn't on its list, so it can't be blank.
+ */
+export function documentMimeType(fileName: string, reportedType: string): string {
+  if (reportedType && reportedType !== 'application/octet-stream') return reportedType;
+  const name = fileName.toLowerCase();
+  const match = Object.entries(ACCEPTED_DOCUMENT_TYPES).find(([, exts]) => exts.some(ext => name.endsWith(ext)));
+  return match ? match[0] : reportedType;
+}
+
 /** Whether a given file is one of the formats Case Files / Document Compressor can handle. */
 export function isSupportedDocumentFile(file: { name: string; type: string }): boolean {
   const name = file.name.toLowerCase();

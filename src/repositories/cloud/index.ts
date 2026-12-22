@@ -1,9 +1,11 @@
 import { supabase } from '@/lib/supabaseClient';
 import { normalizeTask } from '@/lib/taskStatus';
 import { normalizeTemplate } from '@/lib/templateTiming';
+import { documentMimeType } from '@/lib/supportedFormats';
 import { generateCaseNumber } from '@/lib/caseNumber';
 import { normalizeCase, deriveLegacyStatus } from '@/lib/caseStage';
 import { isSoleActiveMember, type ActiveFirmMember } from '@/lib/cloudSwitchTarget';
+import { documentBlobPaths, removeDocumentBlobs } from './documentBlobs';
 import type {
   Client,
   Case,
@@ -276,7 +278,15 @@ class CloudCaseRepository implements ICaseRepository {
     return normalized;
   }
 
+  /**
+   * The database cascades a case's rows (documents included), but not the
+   * uploaded files, which live in Storage. Files go first: if that fails, the
+   * case and its document rows are still there to retry from, whereas the
+   * other order would leave files nobody can find.
+   */
   async delete(id: string): Promise<void> {
+    const docs = await fetchAllRows('documents', q => q.eq('firm_id', this.firmId).eq('case_id', id));
+    await removeDocumentBlobs(docs.map(rowToDoc).flatMap(d => documentBlobPaths(this.firmId, d)));
     const { error } = await supabase.from('cases').delete().eq('firm_id', this.firmId).eq('id', id);
     if (error) throw error;
   }
@@ -566,7 +576,10 @@ class CloudDocumentRepository implements IDocumentRepository {
   }
 
   async create(doc: Document, fileData: Blob): Promise<Document> {
-    const { error: uploadError } = await supabase.storage.from('documents').upload(this.firmStoragePath(doc), fileData, { upsert: true });
+    // Storage checks the file's own type against the bucket's allowed list.
+    const type = documentMimeType(doc.fileName, fileData.type);
+    const body = type === fileData.type ? fileData : new Blob([fileData], { type });
+    const { error: uploadError } = await supabase.storage.from('documents').upload(this.firmStoragePath(doc), body, { upsert: true });
     if (uploadError) throw uploadError;
     const { error } = await supabase.from('documents').upsert(docToRow(this.userId, this.firmId, doc), { onConflict: 'id' });
     if (error) throw error;
@@ -603,13 +616,7 @@ class CloudDocumentRepository implements IDocumentRepository {
     if (error) throw error;
     if (!data) return;
     const doc = rowToDoc(data);
-    const paths = [this.firmStoragePath(doc)];
-    const legacyPath = this.legacyStoragePath(doc);
-    if (legacyPath) paths.push(legacyPath);
-    // Removing a path that doesn't exist is not an error for Supabase Storage
-    // (it's simply absent from the result), so it's safe to always try both.
-    const { error: removeError } = await supabase.storage.from('documents').remove(paths);
-    if (removeError) throw removeError;
+    await removeDocumentBlobs(documentBlobPaths(this.firmId, doc));
     const { error: deleteError } = await supabase.from('documents').delete().eq('firm_id', this.firmId).eq('id', id);
     if (deleteError) throw deleteError;
   }

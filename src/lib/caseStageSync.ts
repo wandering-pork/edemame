@@ -1,7 +1,7 @@
-import type { CasePhase, CaseStage } from '../types';
-import { CASE_STAGE_LABELS } from './caseStage';
+import type { CasePhase, CaseStage, Task, WorkflowStep } from '../types';
+import { CASE_STAGE_LABELS, caseStageGroup } from './caseStage';
 import { CONSULTATION_PHASE_KEY, sortCasePhases } from './casePhases';
-import { phaseRef, type CasePhaseView } from './phaseGrouping';
+import { buildCasePhaseView, phaseRef, type CasePhaseView } from './phaseGrouping';
 
 /**
  * The case's Stage follows its tasks.
@@ -62,6 +62,26 @@ export function syncedCaseStage(current: CaseStage, view: CasePhaseView, phases:
   if (target === 'assessment' && CONSULTATION_STAGES.has(current)) return null;
   if (target === 'lodged' && current === 'info_requested') return null;
   return target === current ? null : target;
+}
+
+/** True when a stage change takes a case from before lodgement to with the Department. */
+export function entersLodged(from: CaseStage, to: CaseStage): boolean {
+  return caseStageGroup(from) === 'pre_lodgement' && caseStageGroup(to) === 'with_department';
+}
+
+/** Whether saving `updates` to a case's tasks would move the case to Lodged (or beyond). */
+export function updatesWouldLodge(
+  current: CaseStage,
+  caseTasks: Task[],
+  updates: Task[],
+  phases: CasePhase[],
+  steps?: WorkflowStep[],
+  visaSubclass?: string,
+): boolean {
+  const byId = new Map(updates.map(t => [t.id, t]));
+  const view = buildCasePhaseView(caseTasks.map(t => byId.get(t.id) ?? t), phases, steps, visaSubclass);
+  const next = syncedCaseStage(current, view, phases);
+  return !!next && entersLodged(current, next);
 }
 
 /** Stage to reopen a closed case at: where its tasks are, else Preparing. */

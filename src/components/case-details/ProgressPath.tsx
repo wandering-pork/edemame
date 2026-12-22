@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Pause, Clock, Circle, CheckCircle2, MinusCircle } from 'lucide-react';
+import { AlertTriangle, Check, Pause, Clock, Circle, CheckCircle2, MinusCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import type { CaseOutcome, CaseStage, Task } from '../../types';
 import { CASE_STAGE_LABELS, CASE_STAGE_STEPPER, OUTCOME_LABELS } from '../../lib/caseStage';
@@ -117,11 +117,16 @@ const CompleteStageConfirm: React.FC<{
   stage: PathStage;
   onConfirm: (updates: Task[]) => Promise<void>;
   onCancel: () => void;
-}> = ({ stage, onConfirm, onCancel }) => {
+  outstandingDocsAtLodgement?: (updates: Task[]) => number;
+}> = ({ stage, onConfirm, onCancel, outstandingDocsAtLodgement }) => {
   const plan = useMemo(() => stageCompletionPlan(stage.tasks), [stage.tasks]);
   const [includeWaiting, setIncludeWaiting] = useState(false);
   const [saving, setSaving] = useState(false);
   const count = plan.toClose.length + (includeWaiting ? plan.waiting.length : 0);
+  const missingDocs = useMemo(
+    () => outstandingDocsAtLodgement?.(applyStageCompletion(plan, includeWaiting)) ?? 0,
+    [outstandingDocsAtLodgement, plan, includeWaiting],
+  );
   const confirmRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { confirmRef.current?.focus(); }, []);
 
@@ -179,6 +184,18 @@ const CompleteStageConfirm: React.FC<{
           </label>
         </div>
       )}
+      {missingDocs > 0 && (
+        <p
+          role="status"
+          className="mt-3 flex items-start gap-2 rounded-lg border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-[12.5px] text-amber-800 dark:text-amber-300"
+        >
+          <AlertTriangle size={14} aria-hidden className="mt-0.5 flex-shrink-0" />
+          <span>
+            This moves the case to Lodged with {missingDocs} document{missingDocs === 1 ? '' : 's'} still outstanding on the
+            checklist. You can go ahead; the case stays At risk until {missingDocs === 1 ? "it's" : "they're"} in or waived.
+          </span>
+        </p>
+      )}
       <div className="mt-3.5 flex flex-wrap gap-2">
         <button
           ref={confirmRef}
@@ -187,7 +204,7 @@ const CompleteStageConfirm: React.FC<{
           disabled={saving || count === 0}
           className="btn-press px-3.5 py-1.5 bg-edamame-700 hover:bg-edamame-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-lg text-xs transition-colors"
         >
-          {saving ? 'Marking done…' : count === 0 ? 'Mark tasks done' : `Mark ${taskCountLabel(count)} done`}
+          {saving ? 'Marking done…' : count === 0 ? 'Mark tasks done' : `Mark ${taskCountLabel(count)} done${missingDocs > 0 ? ' anyway' : ''}`}
         </button>
         <button
           type="button"
@@ -217,6 +234,8 @@ interface ProgressPathProps {
   outcome?: CaseOutcome;
   /** Called with the tasks to save (already marked done). */
   onCompleteStage: (stageName: string, updates: Task[]) => Promise<void>;
+  /** Checklist documents still pending if saving these tasks would lodge the case, else 0. */
+  outstandingDocsAtLodgement?: (updates: Task[]) => number;
 
   // Older cases without stage information: lifecycle stages + flat task list.
   lifecycleStage: CaseStage;
@@ -233,6 +252,7 @@ export const ProgressPath: React.FC<ProgressPathProps> = props => {
 
 const StagePath: React.FC<ProgressPathProps & { stages: PathStage[] }> = ({
   stages, currentTask, onOpenTask, onViewAllTasks, onHold, closed, outcome, onCompleteStage,
+  outstandingDocsAtLodgement,
 }) => {
   const currentRef = stages.find(s => s.state === 'current')?.ref ?? null;
   // null = follow the current stage (it moves on as tasks complete elsewhere).
@@ -387,6 +407,7 @@ const StagePath: React.FC<ProgressPathProps & { stages: PathStage[] }> = ({
           <CompleteStageConfirm
             stage={selected}
             onCancel={() => setConfirming(false)}
+            outstandingDocsAtLodgement={outstandingDocsAtLodgement}
             onConfirm={async updates => {
               await onCompleteStage(selected.name, updates);
               setConfirming(false);

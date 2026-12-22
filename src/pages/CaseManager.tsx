@@ -10,7 +10,7 @@ import { CASE_STAGE_GROUP_LABELS, OUTCOME_LABELS, caseStageGroup, CaseStageGroup
 import { displayCaseNumber } from '../lib/caseNumber';
 import { titleNamesSubclass, titleWithoutClient } from '../lib/caseTitle';
 import { caseStageName } from '../lib/caseStageSync';
-import { computeCaseRisk } from '../lib/risk';
+import { checklistAffectsRisk, computeCaseRisk } from '../lib/risk';
 import { useRepositories } from '../contexts/RepositoryContext';
 import { useFirm } from '../contexts/FirmContext';
 import { AssignCaseDialog } from '../components/AssignCaseDialog';
@@ -151,8 +151,8 @@ export const CaseManager: React.FC<CaseManagerProps> = ({
   const { visaTypes, casePhases } = useVisaConfig();
   const [atRiskOnly, setAtRiskOnly] = useState(false);
   const [assignModalCaseId, setAssignModalCaseId] = useState<string | null>(null);
-  // At Risk rule 3 only applies to cases at ready_to_lodge — checklists are
-  // fetched just for those (few of them), per lib/risk.ts's doc comment.
+  // At Risk rule 3 only applies from ready_to_lodge until a case closes —
+  // checklists are fetched just for those, per lib/risk.ts's checklistAffectsRisk.
   const [checklistsByCase, setChecklistsByCase] = useState<Record<string, DocumentChecklistItem[]>>({});
   // Step 1 · 1G.6: a case owner who's disabled or was removed no longer
   // shows up in `teamMembers` (active only) — fall back to their name for
@@ -203,10 +203,10 @@ export const CaseManager: React.FC<CaseManagerProps> = ({
   }, [location]);
 
   useEffect(() => {
-    const readyToLodgeIds = cases.filter(c => c.stage === 'ready_to_lodge').map(c => c.id);
-    if (readyToLodgeIds.length === 0) return;
+    const caseIds = cases.filter(c => checklistAffectsRisk(c.stage)).map(c => c.id);
+    if (caseIds.length === 0) return;
     let cancelled = false;
-    Promise.all(readyToLodgeIds.map(id => repos.checklist.getByCaseId(id).then(items => [id, items] as const)))
+    Promise.all(caseIds.map(id => repos.checklist.getByCaseId(id).then(items => [id, items] as const)))
       .then(entries => {
         if (cancelled) return;
         setChecklistsByCase(prev => ({ ...prev, ...Object.fromEntries(entries) }));

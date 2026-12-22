@@ -1,4 +1,4 @@
-import type { Case, Deadline, DocumentChecklistItem, Task, WorkflowStep } from '../types';
+import type { Case, CaseStage, Deadline, DocumentChecklistItem, Task, WorkflowStep } from '../types';
 import { isTaskClosed, isWaiting } from './taskStatus';
 import { daysLeft, urgency } from './deadlines';
 import { toLocalISODate } from './dates';
@@ -6,6 +6,15 @@ import { toLocalISODate } from './dates';
 export interface CaseRisk {
   atRisk: boolean;
   reasons: string[];
+}
+
+/**
+ * Stages where documents still pending on the checklist put a case at risk:
+ * about to be lodged, or lodged and not closed yet. Callers fetch checklists
+ * only for cases at these stages.
+ */
+export function checklistAffectsRisk(stage: CaseStage): boolean {
+  return stage === 'ready_to_lodge' || stage === 'lodged' || stage === 'info_requested' || stage === 'decision';
 }
 
 /**
@@ -19,9 +28,10 @@ export interface CaseRisk {
  *    (manual tasks, or plans from a template with no timing data) fall back
  *    to the pre-1E rule — "any overdue task that isn't closed or waiting" —
  *    since there's no gate information to check for them.
- * 3. the case is at `ready_to_lodge` and a checklist item is still `pending`
+ * 3. the case is at `ready_to_lodge`, or lodged and not closed, and a
+ *    checklist item is still `pending` (see `checklistAffectsRisk`)
  *    — `checklist` is optional and should only be fetched by the caller for
- *    cases at that stage (few of them), per the plan's "load per case" note.
+ *    cases at those stages, per the plan's "load per case" note.
  * 4. an s56/s57 deadline on the case has ≤7 days left
  */
 export function computeCaseRisk(
@@ -57,13 +67,13 @@ export function computeCaseRisk(
     reasons.push(`${overdueTasks.length} overdue task${overdueTasks.length !== 1 ? 's' : ''}`);
   }
 
-  // Rule 3: ready_to_lodge with a pending checklist item. A missing checklist is
+  // Rule 3: pending checklist items from ready_to_lodge until the case closes. A missing checklist is
   // deliberately NOT a risk: agents may keep their own checklist elsewhere, and the
   // case screens only show a soft notice for it.
-  if (caseItem.stage === 'ready_to_lodge' && checklist) {
+  if (checklist && checklistAffectsRisk(caseItem.stage)) {
     const pending = checklist.filter(c => c.status === 'pending');
     if (pending.length > 0) {
-      reasons.push(`${pending.length} outstanding document${pending.length !== 1 ? 's' : ''} before lodgement`);
+      reasons.push(`${pending.length} outstanding document${pending.length !== 1 ? 's' : ''} ${caseItem.stage === 'ready_to_lodge' ? 'before' : 'after'} lodgement`);
     }
   }
 
