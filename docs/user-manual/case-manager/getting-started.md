@@ -215,7 +215,9 @@ Builder** (subclass 820). To link files to checklist items, open the **Document 
 Checklist doc above).
 
 When you drop files into any Case Files upload area, they wait in a short list until you give each
-one a **Document Type** — this is required, and nothing is uploaded until every file has one. Type
+one a **Document Type** — this is required, and nothing is uploaded until every file has one. If the
+case already has a file with the same name, both are kept and the new one gets a number, such as
+`passport (2).pdf`. Type
 to search the list by code or description; pick `OTH — Other` if nothing fits. The document type is
 what lets a file link itself to a Document Checklist item automatically — see
 [Configuration & Document Types](../configuration/getting-started.md).
