@@ -1,6 +1,9 @@
 # Step 1 · 1G — Team Experience: Implementation Plan
 
 Source: review of the shipped 1F firm accounts (#60, #61) on 2026-09-25, against `main` @ `975419f`.
+
+**Status:** 1G.1 to 1G.7 are live (merged together in PR #71). 1G.8, our own emails, waits on a domain.
+
 Goal: finish everything related to firms, teams and members before starting Step 2, so the team
 experience isn't left half-done.
 

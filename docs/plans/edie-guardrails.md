@@ -14,10 +14,10 @@ access limits cover every AI endpoint, not only Edie.
 
 | # | Work | Size (rough) | Migration | Status |
 |---|------|--------------|-----------|--------|
-| E1 | Limit context: history caps, structured case data, per-page manual (fixes a live bug) | M · 2 days | No | Not started |
-| E2 | Limit access: rate limits, firm token budget, usage metering, kill switch (all AI endpoints) | M · 2 days | **Yes** | Built (`feat/ai-limits`) |
-| E3 | Limit scope: topic check, refusal cooldown, no emails or ghostwriting | M · 1–2 days | **Yes** (`ai_begin_turn` cooldown, `ai_usage_summary` columns) | Built (`feat/edie-scope`) |
-| E4 | Eval harness: scripted conversations for scope, tools, injection and answer quality | S · 1 day | No | Not started |
+| E1 | Limit context: history caps, structured case data, per-page manual (fixes a live bug) | M · 2 days | No | Built (PR #103) |
+| E2 | Limit access: rate limits, firm token budget, usage metering, kill switch (all AI endpoints) | M · 2 days | **Yes** | Built (PR #103) |
+| E3 | Limit scope: topic check, refusal cooldown, no emails or ghostwriting | M · 1–2 days | **Yes** (`ai_begin_turn` cooldown, `ai_usage_summary` columns) | Built (PR #103) |
+| E4 | Eval harness: scripted conversations for scope, tools, injection and answer quality | S · 1 day | No | Partly built: the topic check has test messages in `scripts/ai-eval/` (`edie_scope`). Tools, injection and answer quality aren't covered |
 | E5 | Rules for future tools that read or change case data (design only) | S · ½ day | No | Not started |
 
 Sizes are guesses for ordering, not estimates. Each row is one PR, shipped in order. E1 goes first

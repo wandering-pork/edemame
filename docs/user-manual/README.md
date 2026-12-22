@@ -1,6 +1,6 @@
 # Edamame User Manual
 
-This folder is the source of truth that **Edie**, the case assistant (the chat in a case's Edie panel), reads from to
+This folder is the source of truth that **Edie**, the AI assistant on every page, reads from to
 answer "how do I…" / training questions, and to judge whether the product is behaving as
 documented. Content here is maintained by the product/support team — no code changes are needed
 to update what the agent knows, just edit or add markdown files and redeploy.
@@ -25,7 +25,7 @@ to update what the agent knows, just edit or add markdown files and redeploy.
 ## Keep it in sync with the product
 
 Every time the app's user-facing behavior changes — a flow, a button, a new or removed feature —
-update the relevant page(s) here in the same change/PR. Stale docs make the Case Manager Agent
+update the relevant page(s) here in the same change/PR. Stale docs make Edie
 confidently answer with outdated instructions, which is worse than having no docs at all. See the
 root `CLAUDE.md`'s "Keeping the User Manual in Sync" section, which instructs AI coding agents
 working in this repo to check this folder on every user-facing change.

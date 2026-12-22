@@ -35,8 +35,8 @@ Five cards at the top summarise your workload, scoped by the Mine/All toggle abo
 
 Below the stat cards, **Needs Attention** lists your most urgent items. Open deadlines (see
 "Deadlines" in the Case Manager manual) that are due within 14 days rank **above** tasks, most
-consequential first — an s56/s57 response window outranks an invitation window, which outranks
-nomination validity, then visa expiry, then passport expiry. Among tasks, the rule stays
+consequential first — an s56/s57 response window or the last day to apply for a review outranks an
+invitation window, which outranks nomination validity, then visa expiry, then passport expiry. Among tasks, the rule stays
 **overdue first, then due today**. Each item shows the client, the case, and the due date.
 Clicking a task item opens that task (use its **Go to Case** button from there if you need the
 case itself); clicking a deadline item goes straight to its case, or to the client's page for a

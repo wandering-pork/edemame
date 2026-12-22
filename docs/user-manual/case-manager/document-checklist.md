@@ -66,7 +66,7 @@ by hand.
 ## Linking a file to a checklist item
 
 There are three ways a file ends up on a checklist item. A linked file's name shows in blue under the
-item; click it to open the file.
+item; click it to open the file. PDFs and photos open in a new browser tab, and Word files download.
 
 ### Auto-link
 
