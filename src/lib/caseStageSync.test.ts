@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { CasePhase, Task } from '../types';
 import { ensureSystemCasePhases } from './casePhases';
 import { buildCasePhaseView } from './phaseGrouping';
-import { builtInPhaseFor, caseStageName, phaseStagePositionLabel, reopenStage, stageForPhase, syncedCaseStage } from './caseStageSync';
+import { builtInPhaseFor, caseStageName, phaseStagePositionLabel, reopenStage, stageForPhase, syncedCaseStage, updatesWouldLodge } from './caseStageSync';
 
 const systemPhases = async (): Promise<CasePhase[]> => {
   let rows: CasePhase[] = [];
@@ -111,5 +111,16 @@ describe('caseStageName', () => {
     expect(caseStageName('closed', view)).toBe('Closed');
     expect(caseStageName('preparing', buildCasePhaseView([], p))).toBe('Preparing');
     expect(caseStageName('lodged', null)).toBe('Lodged');
+  });
+});
+
+describe('updatesWouldLodge', () => {
+  it('is true only when the last open task before Lodged is finished', async () => {
+    const p = await systemPhases();
+    const tasks = [task('prerequisites', true), task('ready_to_lodge'), task('ready_to_lodge'), task('lodged')];
+    const done = (t: Task): Task => ({ ...t, status: 'done', isCompleted: true });
+    expect(updatesWouldLodge('ready_to_lodge', tasks, [done(tasks[1])], p)).toBe(false);
+    expect(updatesWouldLodge('ready_to_lodge', tasks, [done(tasks[1]), done(tasks[2])], p)).toBe(true);
+    expect(updatesWouldLodge('lodged', tasks, tasks.map(done), p)).toBe(false);
   });
 });

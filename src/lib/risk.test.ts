@@ -84,7 +84,7 @@ describe('computeCaseRisk', () => {
     expect(risk.atRisk).toBe(false);
   });
 
-  it('rule 3: flags a pending checklist item only at ready_to_lodge', () => {
+  it('rule 3: flags a pending checklist item from ready_to_lodge until the case closes', () => {
     const checklist: DocumentChecklistItem[] = [
       { id: 'c1', caseId: 'case-1', label: 'Passport', status: 'pending', category: 'Identity' },
     ];
@@ -94,6 +94,12 @@ describe('computeCaseRisk', () => {
     const ready = computeCaseRisk(makeCase({ stage: 'ready_to_lodge' }), [], [], checklist, TODAY);
     expect(ready.atRisk).toBe(true);
     expect(ready.reasons.some(r => r.includes('document'))).toBe(true);
+
+    for (const stage of ['lodged', 'info_requested', 'decision'] as const) {
+      const risk = computeCaseRisk(makeCase({ stage }), [], [], checklist, TODAY);
+      expect(risk.reasons, stage).toEqual(['1 outstanding document after lodgement']);
+    }
+    expect(computeCaseRisk(makeCase({ stage: 'closed' }), [], [], checklist, TODAY).atRisk).toBe(false);
   });
 
   it('rule 3: does not fetch/consider checklist when undefined', () => {

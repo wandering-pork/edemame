@@ -4,6 +4,7 @@ import Papa from 'papaparse';
 import { v4 as uuidv4 } from 'uuid';
 import { Upload, X, ArrowRight, ArrowLeft, Check, AlertCircle } from 'lucide-react';
 import { Client } from '../types';
+import { normaliseImportedDate, validateClientDetails } from '../lib/clientValidation';
 
 interface CsvImportProps {
   isOpen: boolean;
@@ -33,6 +34,8 @@ export const CsvImport: React.FC<CsvImportProps> = ({ isOpen, onClose, onImport 
   const [csvRows, setCsvRows] = useState<Record<string, string>[]>([]);
   const [columnMap, setColumnMap] = useState<Record<ClientFieldKey, string>>({} as Record<ClientFieldKey, string>);
   const [importedCount, setImportedCount] = useState(0);
+  /** Values left blank because they weren't a usable email or date, for the agent to fix by hand. */
+  const [skippedValues, setSkippedValues] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const reset = () => {
@@ -41,6 +44,7 @@ export const CsvImport: React.FC<CsvImportProps> = ({ isOpen, onClose, onImport 
     setCsvRows([]);
     setColumnMap({} as Record<ClientFieldKey, string>);
     setImportedCount(0);
+    setSkippedValues([]);
     setError(null);
   };
 
@@ -110,6 +114,7 @@ export const CsvImport: React.FC<CsvImportProps> = ({ isOpen, onClose, onImport 
   const handleImport = () => {
     if (!columnMap.name || !columnMap.email) return;
 
+    const skipped: string[] = [];
     const clients: Client[] = csvRows
       .map((row) => {
         const name = row[columnMap.name]?.trim();
@@ -120,20 +125,34 @@ export const CsvImport: React.FC<CsvImportProps> = ({ isOpen, onClose, onImport 
           id: uuidv4(),
           name,
           email,
-          dob: columnMap.dob ? row[columnMap.dob]?.trim() || '' : '',
+          dob: columnMap.dob ? normaliseImportedDate(row[columnMap.dob] ?? '') : '',
           phone: columnMap.phone ? row[columnMap.phone]?.trim() || '' : '',
           address: columnMap.address ? row[columnMap.address]?.trim() || '' : '',
           passportNumber: columnMap.passportNumber ? row[columnMap.passportNumber]?.trim() || undefined : undefined,
-          passportExpiry: columnMap.passportExpiry ? row[columnMap.passportExpiry]?.trim() || undefined : undefined,
+          passportExpiry: columnMap.passportExpiry ? normaliseImportedDate(row[columnMap.passportExpiry] ?? '') || undefined : undefined,
           nationality: columnMap.nationality ? row[columnMap.nationality]?.trim() || undefined : undefined,
           gender: columnMap.gender ? row[columnMap.gender]?.trim() || undefined : undefined,
         };
+        const errors = validateClientDetails(client);
+        if (errors.email) {
+          skipped.push(`${name}: email "${client.email}"`);
+          client.email = '';
+        }
+        if (errors.dob) {
+          skipped.push(`${name}: date of birth "${client.dob}"`);
+          client.dob = '';
+        }
+        if (errors.passportExpiry) {
+          skipped.push(`${name}: passport expiry "${client.passportExpiry}"`);
+          client.passportExpiry = undefined;
+        }
         return client;
       })
       .filter((c): c is Client => c !== null);
 
     onImport(clients);
     setImportedCount(clients.length);
+    setSkippedValues(skipped);
     setStep('done');
   };
 
@@ -195,6 +214,9 @@ export const CsvImport: React.FC<CsvImportProps> = ({ isOpen, onClose, onImport 
               <p className="text-sm text-ink-faint dark:text-plate-ink-faint mt-1">or click to browse</p>
               <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-3">
                 Expected columns: name, email, phone, dob, address, passportNumber, nationality, gender
+              </p>
+              <p className="text-xs text-ink-faint dark:text-plate-ink-faint mt-1">
+                Dates as DD/MM/YYYY or YYYY-MM-DD
               </p>
             </div>
           )}
@@ -278,6 +300,16 @@ export const CsvImport: React.FC<CsvImportProps> = ({ isOpen, onClose, onImport 
                 Successfully imported <span className="font-semibold text-green-600 dark:text-green-400">{importedCount}</span> client
                 {importedCount !== 1 ? 's' : ''}.
               </p>
+              {skippedValues.length > 0 && (
+                <div className="mt-5 text-left rounded-lg border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 p-3.5 text-[12.5px] text-amber-800 dark:text-amber-300">
+                  <p className="font-semibold">
+                    {skippedValues.length === 1 ? "1 value didn't look right and was left blank:" : `${skippedValues.length} values didn't look right and were left blank:`}
+                  </p>
+                  <ul className="mt-1.5 list-disc pl-4 max-h-40 overflow-y-auto">
+                    {skippedValues.map((v, i) => <li key={i}>{v}</li>)}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
         </div>

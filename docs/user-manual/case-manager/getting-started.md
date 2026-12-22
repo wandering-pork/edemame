@@ -120,7 +120,10 @@ To close a case, open **Case actions → Close case…** and pick an **outcome**
 Withdrawn or Lapsed. A closed case shows **Closed · outcome** as its stage; **Case actions → Reopen
 case** reopens it at the stage its tasks are at. If a case is already closed with no outcome on file
 (this can happen to cases closed before outcomes existed), an amber banner appears at the top of the
-case asking you to set one.
+case asking you to set one. Tasks left unfinished on a closed case stay on the case, but no longer
+count as open or overdue on the Dashboard, Team View or anyone's workload.
+
+Deleting a case also permanently deletes the files uploaded to it.
 
 **On hold** is its own chip in the strip, labelled for the action it takes — **Put on hold** when
 the case is active, or **On hold · Resume** once it is. A case can be on hold at any pre-lodgement
@@ -135,7 +138,8 @@ At Risk when any of the following is true:
 - it has an overdue task generated from a work plan step marked **Gate** — or, for a task with no
   such step behind it (a manually added task, or a plan from a work plan with no timing set), any
   overdue task,
-- it's at **Ready to lodge** and a document checklist item is still outstanding, or
+- it's at **Ready to lodge**, or lodged and not closed yet, and a document checklist item is still
+  outstanding (link, verify or waive the item to clear it), or
 - it has an s56/s57 statutory response deadline due within 7 days.
 
 Use the **At Risk** chip on the Case Manager list to filter down to just those cases, alongside (not

@@ -22,6 +22,7 @@ import { verdictColors, verdictLabels, verdictRank, verdictIcon } from '../compo
 import { buildEligibilitySummary } from '../lib/eligibilitySummary';
 import { aiErrorMessage, throwForAiResponse } from '../lib/aiErrors';
 import { authJsonHeaders } from '../lib/authHeaders';
+import { dobError } from '../lib/clientValidation';
 import { buildEligibilityRequest } from '../lib/eligibilityRequest';
 
 interface WizardState {
@@ -160,7 +161,10 @@ export const VisaAdvisor: React.FC<VisaAdvisorProps> = ({
     );
   }, [report]);
 
-  const isStep1Valid = wizardState.clientInfo.fullName.trim().length > 0;
+  const hasName = wizardState.clientInfo.fullName.trim().length > 0;
+  const clientDobError = dobError(wizardState.clientInfo.dob);
+  const [dobTouched, setDobTouched] = useState(false);
+  const isStep1Valid = hasName && !clientDobError;
 
   const handleNext = () => {
     if (wizardState.currentStep === 1 && !isStep1Valid) return;
@@ -396,7 +400,7 @@ export const VisaAdvisor: React.FC<VisaAdvisorProps> = ({
                       className={inputClass}
                       placeholder="e.g. John Doe"
                     />
-                    {!isStep1Valid && (
+                    {!hasName && (
                       <p className="text-[11px] text-red-500 dark:text-red-400 mt-1.5">
                         A name is required to continue.
                       </p>
@@ -414,8 +418,13 @@ export const VisaAdvisor: React.FC<VisaAdvisorProps> = ({
                           clientInfo: { ...prev.clientInfo, dob: e.target.value },
                         }))
                       }
+                      onBlur={() => setDobTouched(true)}
+                      aria-invalid={dobTouched && !!clientDobError}
                       className={inputClass}
                     />
+                    {dobTouched && clientDobError && (
+                      <p role="alert" className="text-[11px] text-red-500 dark:text-red-400 mt-1.5">{clientDobError}</p>
+                    )}
                   </div>
 
                   <div>

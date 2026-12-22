@@ -65,6 +65,7 @@ interface CaseOverviewProps {
   closed: boolean;
   outcome?: CaseOutcome;
   onCompleteStage: (stageName: string, updates: Task[]) => Promise<void>;
+  outstandingDocsAtLodgement?: (updates: Task[]) => number;
 
   client: Client;
   applicant?: Client;
@@ -99,7 +100,7 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
   const {
     stage, onHold,
     currentTask, openTaskCount, totalTaskCount, onOpenTask,
-    timeline, hiddenTaskCount, onViewAllTasks, pathStages, closed, outcome, onCompleteStage,
+    timeline, hiddenTaskCount, onViewAllTasks, pathStages, closed, outcome, onCompleteStage, outstandingDocsAtLodgement,
     client, applicant, visaSubclass, visaSubstream, templateTitle, ownerName, openedAt, description, onEditCase,
     checklistRows, onOpenChecklist, onGenerateChecklist, readyToLodge,
   } = props;
@@ -168,6 +169,7 @@ export const CaseOverview: React.FC<CaseOverviewProps> = props => {
         closed={closed}
         outcome={outcome}
         onCompleteStage={onCompleteStage}
+        outstandingDocsAtLodgement={outstandingDocsAtLodgement}
         lifecycleStage={stage}
         timeline={timeline}
         hiddenTaskCount={hiddenTaskCount}

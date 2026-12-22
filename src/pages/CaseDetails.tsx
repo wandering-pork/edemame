@@ -35,9 +35,9 @@ import { loadCaseTabsState, saveCaseTabsState, restoreTabsOnEntry } from '../lib
 import { displayCaseNumber } from '../lib/caseNumber';
 import { isTaskClosed, isWaiting, withStatus, statusChipFor, TASK_STATUS_LABELS, TASK_STATUS_ORDER } from '../lib/taskStatus';
 import { CASE_STAGE_LABELS } from '../lib/caseStage';
-import { caseStageName, phaseStagePositionLabel, reopenStage } from '../lib/caseStageSync';
+import { caseStageName, phaseStagePositionLabel, reopenStage, updatesWouldLodge } from '../lib/caseStageSync';
 import { allDeadlines, daysLeft, urgency, DEADLINE_KIND_LABELS, DEADLINE_KIND_ORDER } from '../lib/deadlines';
-import { computeCaseRisk } from '../lib/risk';
+import { checklistAffectsRisk, computeCaseRisk } from '../lib/risk';
 import { nextDeadlineFor, stagePositionLabel } from '../lib/caseSummary';
 import { CaseSummaryStrip } from '../components/case-details/CaseSummaryStrip';
 import { toLocalISODate, addDaysISO } from '../lib/dates';
@@ -351,9 +351,15 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
 
   // ── Case summary strip: At Risk + next deadline (Step 1's case info at a glance) ──
   const caseRisk = useMemo(
-    () => computeCaseRisk(currentCase, caseTasks, deadlines, currentCase.stage === 'ready_to_lodge' ? checklist : undefined, new Date(), workflowTemplate?.steps),
+    () => computeCaseRisk(currentCase, caseTasks, deadlines, checklistAffectsRisk(currentCase.stage) ? checklist : undefined, new Date(), workflowTemplate?.steps),
     [currentCase, caseTasks, deadlines, checklist, workflowTemplate],
   );
+  /** For the "Mark stage complete" confirm: documents still pending if these updates would lodge the case. */
+  const outstandingDocsAtLodgement = useCallback((updates: Task[]) => {
+    const pending = checklist.filter(c => c.status === 'pending').length;
+    if (pending === 0) return 0;
+    return updatesWouldLodge(currentCase.stage, caseTasks, updates, casePhases, workflowTemplate?.steps, visaSubclass) ? pending : 0;
+  }, [checklist, currentCase.stage, caseTasks, casePhases, workflowTemplate, visaSubclass]);
   const nextDeadline = useMemo(() => nextDeadlineFor(caseDeadlines, new Date()), [caseDeadlines]);
 
   // ---- Effects ----
@@ -1442,6 +1448,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
               closed={currentCase.stage === 'closed'}
               outcome={currentCase.outcome}
               onCompleteStage={(stageName, updates) => onCompleteStage(currentCase.id, stageName, updates)}
+              outstandingDocsAtLodgement={outstandingDocsAtLodgement}
               templateTitle={workflowTemplate?.title}
               ownerName={ownerName}
               openedAt={currentCase.startDate || currentCase.createdAt}

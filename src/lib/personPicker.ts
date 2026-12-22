@@ -1,5 +1,6 @@
 import type { Case, Task } from '../types';
 import { isCaseClosed } from './caseStage';
+import { withoutClosedCaseLeftovers } from './closedCaseTasks';
 import { isTaskClosed } from './taskStatus';
 
 /** Availability shared by TeamMember.status (both modes) and FirmMemberRow.availability. */
@@ -24,7 +25,7 @@ export interface PersonPickerPerson {
 export interface PersonWorkload {
   /** Open (non-closed, per `lib/caseStage.ts`'s `isCaseClosed`) cases this person owns. */
   openCaseCount: number;
-  /** Open (non-closed, per `lib/taskStatus.ts`'s `isTaskClosed`) tasks assigned to this person. */
+  /** Open (non-closed, per `lib/taskStatus.ts`'s `isTaskClosed`) tasks assigned to this person, not counting closed cases. */
   openTaskCount: number;
 }
 
@@ -39,7 +40,7 @@ export interface PersonPickerEntry extends PersonPickerPerson, PersonWorkload {
 export function computeWorkload(personId: string, cases: Case[], tasks: Task[]): PersonWorkload {
   return {
     openCaseCount: cases.filter(c => c.caseOwner === personId && !isCaseClosed(c)).length,
-    openTaskCount: tasks.filter(t => t.assignedTo === personId && !isTaskClosed(t)).length,
+    openTaskCount: withoutClosedCaseLeftovers(tasks, cases).filter(t => t.assignedTo === personId && !isTaskClosed(t)).length,
   };
 }
 
