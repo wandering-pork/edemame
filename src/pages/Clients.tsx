@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Client, Case, Task } from '../types';
 import { isTaskClosed } from '../lib/taskStatus';
 import { isCaseClosed } from '../lib/caseStage';
+import { validateClientDetails, type ClientFieldErrors } from '../lib/clientValidation';
 import { Search, Plus, User, Users, Phone, Mail, MapPin, ChevronDown, ChevronUp, ChevronRight, Briefcase, Upload, Globe, FileText, Scan, Check } from 'lucide-react';
 import { CsvImport } from '../components/CsvImport';
 import { PassportScanner } from '../components/PassportScanner';
@@ -31,6 +32,17 @@ const hueFromId = (id: string): number => {
 const getInitials = (name: string) =>
   name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
 
+/** Older imports can hold a date that isn't a real one: show it as typed rather than failing to render. */
+const formatDob = (dob?: string): string => {
+  if (!dob) return '—';
+  const d = new Date(dob);
+  return Number.isNaN(d.getTime()) ? dob : format(d, 'dd MMM yyyy');
+};
+
+const FieldError: React.FC<{ id: string; message: string }> = ({ id, message }) => (
+  <p id={id} role="alert" className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">{message}</p>
+);
+
 export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddClient, onUpdateClient }) => {
   const navigate = useNavigate();
   const [view, setView] = useState<'clients' | 'visas'>('clients');
@@ -42,6 +54,7 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
   const [isPassportScannerOpen, setIsPassportScannerOpen] = useState(false);
   const [justScanned, setJustScanned] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<ClientFieldErrors>({});
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Deep link from the global search bar: /clients with { focusClientId }.
@@ -84,13 +97,10 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
     return roles;
   };
 
-  // "Active case" = most recently started case that isn't closed, falling back to any case.
+  // "Active case" = most recently started case that isn't closed. Closed ones are under Case History.
   const getActiveCase = (clientId: string) => {
-    const clientCases = getClientCases(clientId);
-    if (clientCases.length === 0) return null;
-    const open = clientCases.filter(c => !isCaseClosed(c));
-    const pool = open.length > 0 ? open : clientCases;
-    return [...pool].sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())[0];
+    const open = getClientCases(clientId).filter(c => !isCaseClosed(c));
+    return open.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())[0] ?? null;
   };
 
   const getCaseProgress = (caseId: string) => {
@@ -115,11 +125,15 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
       setEditingId(null);
     }
     setJustScanned(false);
+    setFieldErrors({});
     setIsModalOpen(true);
   };
 
   const handleSaveClient = () => {
     if (!newClient.name) return;
+    const errors = validateClientDetails(newClient);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
 
     if (editingId) {
       onUpdateClient({
@@ -127,7 +141,7 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
         name: newClient.name!,
         dob: newClient.dob || '',
         phone: newClient.phone || '',
-        email: newClient.email || '',
+        email: newClient.email?.trim() || '',
         address: newClient.address || '',
         passportNumber: newClient.passportNumber || undefined,
         passportExpiry: newClient.passportExpiry || undefined,
@@ -140,7 +154,7 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
         name: newClient.name!,
         dob: newClient.dob || '',
         phone: newClient.phone || '',
-        email: newClient.email || '',
+        email: newClient.email?.trim() || '',
         address: newClient.address || '',
         passportNumber: newClient.passportNumber || undefined,
         passportExpiry: newClient.passportExpiry || undefined,
@@ -173,6 +187,7 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
       gender: data.gender,
     }));
     setJustScanned(true);
+    setFieldErrors({});
     setIsPassportScannerOpen(false);
   };
 
@@ -316,7 +331,7 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
                     </div>
 
                     <div className="col-span-1 hidden md:block text-xs text-ink-faint dark:text-plate-ink-faint">
-                      {client.dob ? format(new Date(client.dob), 'dd MMM yyyy') : '—'}
+                      {formatDob(client.dob)}
                     </div>
 
                     <div className="col-span-3 md:col-span-1 flex items-center justify-end gap-3">
@@ -481,9 +496,16 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
                   <input
                     type="date"
                     value={newClient.dob || ''}
-                    onChange={(e) => setNewClient({ ...newClient, dob: e.target.value })}
+                    onChange={(e) => {
+                      setNewClient({ ...newClient, dob: e.target.value });
+                      setFieldErrors(prev => ({ ...prev, dob: undefined }));
+                    }}
+                    aria-label="Date of birth"
+                    aria-invalid={!!fieldErrors.dob}
+                    aria-describedby={fieldErrors.dob ? 'client-dob-error' : undefined}
                     className="focus-ring w-full px-3 py-2 bg-paper-2 dark:bg-plate-card border border-ink/15 dark:border-plate-ink/20 rounded-[9px] focus:border-edamame text-[13px] text-ink dark:text-plate-ink outline-none transition-colors"
                   />
+                  {fieldErrors.dob && <FieldError id="client-dob-error" message={fieldErrors.dob} />}
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-ink-faint dark:text-plate-ink-faint uppercase tracking-[0.08em] mb-[5px]">Phone</label>
@@ -506,11 +528,18 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
                     <input
                       type="email"
                       value={newClient.email || ''}
-                      onChange={(e) => setNewClient({ ...newClient, email: e.target.value })}
+                      onChange={(e) => {
+                        setNewClient({ ...newClient, email: e.target.value });
+                        setFieldErrors(prev => ({ ...prev, email: undefined }));
+                      }}
+                      aria-label="Email"
+                      aria-invalid={!!fieldErrors.email}
+                      aria-describedby={fieldErrors.email ? 'client-email-error' : undefined}
                       className="focus-ring w-full pl-10 pr-3 py-[9px] bg-paper-2 dark:bg-plate-card border border-ink/15 dark:border-plate-ink/20 rounded-[9px] focus:border-edamame text-[13px] text-ink dark:text-plate-ink outline-none transition-colors"
                       placeholder="john@example.com"
                     />
                   </div>
+                    {fieldErrors.email && <FieldError id="client-email-error" message={fieldErrors.email} />}
                 </div>
 
                 <div className="col-span-2">
@@ -551,9 +580,16 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
                   <input
                     type="date"
                     value={newClient.passportExpiry || ''}
-                    onChange={(e) => setNewClient({ ...newClient, passportExpiry: e.target.value })}
+                    onChange={(e) => {
+                      setNewClient({ ...newClient, passportExpiry: e.target.value });
+                      setFieldErrors(prev => ({ ...prev, passportExpiry: undefined }));
+                    }}
+                    aria-label="Passport expiry"
+                    aria-invalid={!!fieldErrors.passportExpiry}
+                    aria-describedby={fieldErrors.passportExpiry ? 'client-passportExpiry-error' : undefined}
                     className="focus-ring w-full px-3 py-2 bg-paper-2 dark:bg-plate-card border border-ink/15 dark:border-plate-ink/20 rounded-[9px] focus:border-edamame text-[13px] text-ink dark:text-plate-ink outline-none transition-colors"
                   />
+                  {fieldErrors.passportExpiry && <FieldError id="client-passportExpiry-error" message={fieldErrors.passportExpiry} />}
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-ink-faint dark:text-plate-ink-faint uppercase tracking-[0.08em] mb-[5px]">Nationality</label>

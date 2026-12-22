@@ -5,6 +5,7 @@ import { X, Loader2, AlertTriangle, ExternalLink, Sparkles } from 'lucide-react'
 import { Case, Client, WorkflowTemplate } from '../../types';
 import { resolveAdvisorClient } from '../../lib/resolveAdvisorClient';
 import { matchTemplate } from '../../lib/matchTemplate';
+import { emailError } from '../../lib/clientValidation';
 import { findOpenCaseForSubclass } from '../../lib/findOpenCaseForSubclass';
 import { displayCaseNumber } from '../../lib/caseNumber';
 import type { OpenCaseClientChoice, OpenCaseStage } from '../../lib/openCaseFromAdvisor';
@@ -142,8 +143,11 @@ export const OpenCasePanel: React.FC<OpenCasePanelProps> = ({
   }, [conflictingCase?.id]);
 
   const templateChosen = templateId !== undefined;
+  const newClientEmailError = clientChoice.kind === 'new' ? emailError(newClientEmail) : undefined;
+  const [emailTouched, setEmailTouched] = useState(false);
   const canConfirm =
     !isSubmitting &&
+    !newClientEmailError &&
     templateChosen &&
     title.trim().length > 0 &&
     (!conflictingCase || acknowledgeConflict);
@@ -278,10 +282,15 @@ export const OpenCasePanel: React.FC<OpenCasePanelProps> = ({
                     type="email"
                     value={newClientEmail}
                     onChange={(e) => setNewClientEmail(e.target.value)}
+                    onBlur={() => setEmailTouched(true)}
+                    aria-invalid={emailTouched && !!newClientEmailError}
                     disabled={isSubmitting}
                     className={inputClass}
                     placeholder="client@example.com"
                   />
+                  {emailTouched && newClientEmailError && (
+                    <p role="alert" className="text-[11px] text-red-500 dark:text-red-400 mt-1.5">{newClientEmailError}</p>
+                  )}
                 </div>
                 <div>
                   <label className={labelClass}>Phone (optional)</label>

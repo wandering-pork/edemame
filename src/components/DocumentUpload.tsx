@@ -6,6 +6,7 @@ import { Upload, CheckCircle, AlertCircle, Package, X, FileText } from 'lucide-r
 import type { Document } from '../types';
 import { suggestAspectFromFilename } from '../lib/aspects820';
 import { ACCEPTED_DOCUMENT_TYPES, CASE_FILES_MAX_BYTES } from '../lib/supportedFormats';
+import { documentFilePath, uniqueFileName } from '../lib/documentRename';
 import { DocumentTypePicker } from './DocumentTypePicker';
 
 interface DocumentUploadProps {
@@ -66,12 +67,17 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({ caseId, visaSubc
     setError(null);
     setUploading(true);
     try {
+      // Read fresh rather than from props: a colleague may have just uploaded.
+      const takenNames = (await repos.documents.getByCaseId(caseId)).map(d => d.fileName);
+      const renamed: string[] = [];
       for (const entry of staged) {
+        const id = uuidv4();
+        const fileName = uniqueFileName(entry.file.name, takenNames);
         const doc: Document = {
-          id: uuidv4(),
+          id,
           caseId,
-          fileName: entry.file.name,
-          filePath: `documents/${caseId}/${entry.file.name}`,
+          fileName,
+          filePath: documentFilePath(caseId, id, fileName),
           fileType: entry.file.type,
           fileSize: entry.file.size,
           uploadedAt: new Date().toISOString(),
@@ -81,14 +87,22 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = ({ caseId, visaSubc
 
         const created = await repos.documents.create(doc, entry.file);
         onUpload(created);
+        takenNames.push(fileName);
+        if (fileName !== entry.file.name) renamed.push(fileName);
+        // Unstage as we go, so retrying after a failure doesn't upload this one twice.
+        removeStaged(entry.id);
       }
+      const uploaded = staged.length === 1
+        ? `Uploaded "${renamed[0] ?? staged[0].file.name}" successfully.`
+        : `Uploaded ${staged.length} files successfully.`;
       setSuccess(
-        staged.length === 1
-          ? `Uploaded "${staged[0].file.name}" successfully.`
-          : `Uploaded ${staged.length} files successfully.`
+        renamed.length === 0
+          ? uploaded
+          : staged.length === 1
+            ? `${uploaded} This case already had a file with that name, so a number was added.`
+            : `${uploaded} Numbers were added to names this case already had: ${renamed.join(', ')}.`
       );
-      setStaged([]);
-      setTimeout(() => setSuccess(null), 4000);
+      setTimeout(() => setSuccess(null), renamed.length > 0 ? 10000 : 4000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed. Please try again.');
     } finally {

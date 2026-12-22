@@ -250,7 +250,7 @@ class FsCaseNoteRepository implements ICaseNoteRepository {
 // ---------------------------------------------------------------------------
 // Documents — metadata as JSON, file bytes at doc.filePath (real files now,
 // replacing OPFS; DocumentUpload.tsx already sets filePath to
-// `documents/{caseId}/{fileName}`).
+// `documents/{caseId}/{documentId}/{file name}`).
 // ---------------------------------------------------------------------------
 
 class FsDocumentRepository implements IDocumentRepository {

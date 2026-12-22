@@ -20,6 +20,7 @@ import { usePracticeRecords } from '../contexts/PracticeRecordsContext';
 import { isTaskClosed, statusChipFor, withStatus } from '../lib/taskStatus';
 import { describePlanSource, buildTaskPlanSummary } from '../lib/planActivity';
 import { isCaseClosed } from '../lib/caseStage';
+import { withoutClosedCaseLeftovers } from '../lib/closedCaseTasks';
 import { countOutstandingChecklistItems } from '../lib/docsOutstanding';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { useVisaConfig } from '../contexts/VisaConfigContext';
@@ -252,9 +253,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Overdue / due-today / waiting / due-this-week all follow attentionScope
   // (Step 1 · 1G.7) — "Mine" is assigned to me or unassigned, same rule as
   // the board's own scope toggle.
+  const liveTasks = useMemo(() => withoutClosedCaseLeftovers(tasks, cases), [tasks, cases]);
   const scopedTasksForStats = useMemo(
-    () => scopeTasksForAttention(tasks, attentionScope, currentUserId),
-    [tasks, attentionScope, currentUserId]
+    () => scopeTasksForAttention(liveTasks, attentionScope, currentUserId),
+    [liveTasks, attentionScope, currentUserId]
   );
   const overdueTasks = useMemo(() => overdueTasksFor(scopedTasksForStats, today), [scopedTasksForStats]);
   const dueTodayTasks = useMemo(() => dueTodayTasksFor(scopedTasksForStats, today), [scopedTasksForStats]);
@@ -410,7 +412,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const windowContainsToday = windowDays.some(d => isSameDay(d, today));
   const isAutoWindow = manualWindowStart === null;
 
-  const boardTasks = scopeTasks(boardScope, tasks);
+  const boardTasks = scopeTasks(boardScope, liveTasks);
   const getTasksForDay = (day: Date) =>
     boardTasks.filter(t => isSameDay(new Date(t.date), day));
 

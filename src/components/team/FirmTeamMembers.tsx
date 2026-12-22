@@ -4,6 +4,7 @@ import { useFirm } from '@/contexts/FirmContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabaseClient';
 import { isTaskClosed } from '@/lib/taskStatus';
+import { withoutClosedCaseLeftovers } from '@/lib/closedCaseTasks';
 import { isCaseClosed } from '@/lib/caseStage';
 import {
   firmRoleLabel, firmJobTitleLabel, initialsOfName, canManageMembers, canManageMember, grantableRoles, FIRM_JOB_TITLES,
@@ -110,9 +111,10 @@ export const FirmTeamMembers: React.FC<FirmTeamMembersProps> = ({ tasks, cases, 
     setLifecycleBusy(false);
   };
 
+  const liveTasks = useMemo(() => withoutClosedCaseLeftovers(tasks, cases), [tasks, cases]);
   const openTasksForLifecycle = useMemo(
-    () => (lifecycle ? tasks.filter(t => t.assignedTo === lifecycle.member.userId && !isTaskClosed(t)) : []),
-    [lifecycle, tasks],
+    () => (lifecycle ? liveTasks.filter(t => t.assignedTo === lifecycle.member.userId && !isTaskClosed(t)) : []),
+    [lifecycle, liveTasks],
   );
   const openCasesForLifecycle = useMemo(
     () => (lifecycle ? cases.filter(c => c.caseOwner === lifecycle.member.userId && !isCaseClosed(c)) : []),
@@ -201,7 +203,7 @@ export const FirmTeamMembers: React.FC<FirmTeamMembersProps> = ({ tasks, cases, 
     );
   }, [members, searchTerm]);
 
-  const openTaskCount = (userId: string) => tasks.filter(t => t.assignedTo === userId && !isTaskClosed(t)).length;
+  const openTaskCount = (userId: string) => liveTasks.filter(t => t.assignedTo === userId && !isTaskClosed(t)).length;
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();

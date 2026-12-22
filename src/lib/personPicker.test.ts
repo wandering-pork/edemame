@@ -59,6 +59,11 @@ describe('computeWorkload', () => {
     expect(computeWorkload('p2', cases, tasks)).toEqual({ openCaseCount: 1, openTaskCount: 1 });
     expect(computeWorkload('p3', cases, tasks)).toEqual({ openCaseCount: 0, openTaskCount: 0 });
   });
+
+  it('ignores tasks left open on a closed case', () => {
+    const tasks = [{ ...openTask('t1', 'p1'), caseId: 'c2' }, { ...openTask('t2', 'p1'), caseId: 'c1' }, openTask('t3', 'p1')];
+    expect(computeWorkload('p1', [openCase('c1', 'p1'), closedCase('c2', 'p1')], tasks).openTaskCount).toBe(2);
+  });
 });
 
 describe('buildPersonPickerEntries ordering', () => {
