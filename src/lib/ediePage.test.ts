@@ -21,6 +21,7 @@ describe('ediePageForPath', () => {
     ['/team', 'team'],
     ['/team-members', 'team'],
     ['/visa-advisor', 'visa-advisor'],
+    ['/rule-updates', 'rule-updates'],
     ['/templates', 'work-plans'],
     ['/configuration', 'configuration'],
     ['/settings', 'settings'],
@@ -38,7 +39,7 @@ describe('ediePageForPath', () => {
   it('has the same page list as the server', () => {
     const client: Record<EdiePage, true> = {
       dashboard: true, 'case-manager': true, 'case-details': true, clients: true, team: true,
-      'visa-advisor': true, 'work-plans': true, configuration: true, search: true, settings: true,
+      'visa-advisor': true, 'rule-updates': true, 'work-plans': true, configuration: true, search: true, settings: true,
     };
     expect(Object.keys(client).sort()).toEqual([...EDIE_PAGES].sort());
     expect(Object.keys(PAGE_MODULES).sort()).toEqual([...EDIE_PAGES].sort());

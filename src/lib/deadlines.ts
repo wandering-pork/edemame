@@ -1,5 +1,7 @@
 import { differenceInCalendarDays, startOfDay } from 'date-fns';
-import type { Client, Deadline, DeadlineKind } from '../types';
+import type { Client, Deadline, DeadlineKind, VisaGrant } from '../types';
+import { currentVisas } from './visaGrants';
+import { displaySubclassCode } from './visaTypes';
 
 /** Human-readable labels shared by every deadline control in the UI. */
 export const DEADLINE_KIND_LABELS: Record<DeadlineKind, string> = {
@@ -9,11 +11,12 @@ export const DEADLINE_KIND_LABELS: Record<DeadlineKind, string> = {
   s57_response: 's57 response',
   nomination_validity: 'Nomination validity',
   invitation_window: 'Invitation window',
+  review_application: 'Last day to apply for review',
   other: 'Other',
 };
 
 export const DEADLINE_KIND_ORDER: DeadlineKind[] = [
-  's56_response', 's57_response', 'invitation_window', 'nomination_validity', 'visa_expiry', 'passport_expiry', 'other',
+  's56_response', 's57_response', 'review_application', 'invitation_window', 'nomination_validity', 'visa_expiry', 'passport_expiry', 'other',
 ];
 
 /**
@@ -49,6 +52,7 @@ export function urgency(d: Pick<Deadline, 'dueDate'>, today: Date): DeadlineUrge
  * everything else.
  */
 const CONSEQUENCE_WEIGHT: Record<DeadlineKind, number> = {
+  review_application: 0,
   s56_response: 0,
   s57_response: 0,
   invitation_window: 1,
@@ -81,22 +85,57 @@ export function passportDeadlineFor(client: Pick<Client, 'id' | 'passportExpiry'
   };
 }
 
+/** How long an expired visa keeps showing as overdue before it drops off (it stays in Clients > Visa expiries). */
+const EXPIRED_VISA_SHOWN_DAYS = 14;
+
 /**
- * Merges stored deadlines with the derived virtual ones (currently just
- * passport expiry — visa expiry becomes derived once Step 2 records grants
- * on the client). A client is skipped if it already has a stored, open
- * passport_expiry deadline, so the agent's own record (which they can edit/
- * dismiss) takes precedence over the always-on virtual one.
+ * The virtual visa-expiry deadline for a visa a client holds, computed from
+ * `VisaGrant.expiresOn` like the passport one. Linked to the client, not the
+ * case it was granted on: that case is closed, and the reminder outlives it.
  */
-export function allDeadlines(stored: Deadline[], clients: Pick<Client, 'id' | 'passportExpiry'>[]): Deadline[] {
-  const clientsWithStoredPassportDeadline = new Set(
-    stored
-      .filter(d => d.status === 'open' && d.kind === 'passport_expiry' && d.clientId)
-      .map(d => d.clientId),
-  );
-  const virtual = clients
-    .filter(c => !clientsWithStoredPassportDeadline.has(c.id))
+export function visaDeadlineFor(grant: VisaGrant, clientName: string | undefined, today: Date): Deadline | null {
+  if (!grant.expiresOn) return null;
+  if (daysLeft({ dueDate: grant.expiresOn }, today) < -EXPIRED_VISA_SHOWN_DAYS) return null;
+  const visa = `${displaySubclassCode(grant.visaSubclass)} visa expiry`;
+  return {
+    id: `visa:${grant.id}`,
+    kind: 'visa_expiry',
+    title: clientName ? `${clientName}: ${visa}` : visa,
+    dueDate: grant.expiresOn,
+    clientId: grant.clientId,
+    status: 'open',
+    createdAt: '',
+  };
+}
+
+/** True for a deadline worked out from a client's record. It can't be edited or resolved, only changed at the source. */
+export const isDerivedDeadline = (d: Pick<Deadline, 'id'>): boolean =>
+  d.id.startsWith('passport:') || d.id.startsWith('visa:');
+
+/**
+ * Merges stored deadlines with the derived ones: each client's passport
+ * expiry, and the expiry of the visa they currently hold. A derived one is
+ * skipped if the client already has a stored, open deadline of that kind (for
+ * a visa: with the same date), so the agent's own record takes precedence.
+ */
+export function allDeadlines(
+  stored: Deadline[],
+  clients: (Pick<Client, 'id' | 'passportExpiry'> & { name?: string })[],
+  grants: VisaGrant[] = [],
+  today: Date = new Date(),
+): Deadline[] {
+  const open = stored.filter(d => d.status === 'open' && d.clientId);
+  const storedPassport = new Set(open.filter(d => d.kind === 'passport_expiry').map(d => d.clientId));
+  const storedVisa = new Set(open.filter(d => d.kind === 'visa_expiry').map(d => `${d.clientId}:${d.dueDate}`));
+  const clientById = new Map(clients.map(c => [c.id, c]));
+
+  const passports = clients
+    .filter(c => !storedPassport.has(c.id))
     .map(passportDeadlineFor)
     .filter((d): d is Deadline => d !== null);
-  return [...stored, ...virtual];
+  const visas = currentVisas(grants)
+    .filter(g => clientById.has(g.clientId) && !storedVisa.has(`${g.clientId}:${g.expiresOn}`))
+    .map(g => visaDeadlineFor(g, clientById.get(g.clientId)?.name, today))
+    .filter((d): d is Deadline => d !== null);
+  return [...stored, ...passports, ...visas];
 }

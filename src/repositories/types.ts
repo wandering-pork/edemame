@@ -1,4 +1,4 @@
-import type { Task, Case, Client, WorkflowTemplate, CaseNote, Document, Notification, TeamMember, ActivityEvent, DocumentChecklistItem, DocumentType, FocusConversation, UsageEvent, EligibilityAssessment, Deadline, VisaType, CasePhase } from '../types';
+import type { Task, Case, Client, WorkflowTemplate, CaseNote, Document, Notification, TeamMember, ActivityEvent, DocumentChecklistItem, DocumentType, FocusConversation, UsageEvent, EligibilityAssessment, Deadline, VisaType, CasePhase, InfoRequest, VisaGrant, RuleDecision, RuleApplication } from '../types';
 
 // Generic CRUD interface
 export interface IRepository<T> {
@@ -138,6 +138,10 @@ export interface Repositories {
   chat: IChatRepository;
   eligibility: IEligibilityRepository;
   deadlines: IDeadlineRepository;
+  infoRequests: IRepository<InfoRequest>;
+  visaGrants: IRepository<VisaGrant>;
+  ruleDecisions: IRepository<RuleDecision>;
+  ruleApplications: IRepository<RuleApplication>;
   /**
    * Called by `repositories/migrate.ts`'s `clearAll()` before it deletes
    * anything; throws if wiping this destination isn't safe. Cloud

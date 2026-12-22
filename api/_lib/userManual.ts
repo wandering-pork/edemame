@@ -27,6 +27,7 @@ export const EDIE_PAGES = [
   "clients",
   "team",
   "visa-advisor",
+  "rule-updates",
   "work-plans",
   "configuration",
   "search",
@@ -56,6 +57,7 @@ export const PAGE_MODULES: Record<EdiePage, readonly string[]> = {
   // Team Members and the Team Dashboard.
   team: ["team"],
   "visa-advisor": ["visa-advisor"],
+  "rule-updates": ["rule-updates"],
   "work-plans": ["work-plans"],
   configuration: ["configuration"],
   // The search bar's module is always loaded already.
@@ -80,6 +82,7 @@ export const MODULE_SUMMARIES: Record<string, string> = {
   search: "The search bar at the top of every page: what it searches, searching by name and visa, and opening results. Always loaded.",
   team:
     "Team Members page and the Team Dashboard: firms, roles, inviting and joining, disabling and removing members, availability, \"assigned to you\" notifications, belonging to several firms, leaving a firm, Settings → Firm, and storage modes with a team. Ask on the Team Members page.",
+  "rule-updates": "Rule Updates page: published immigration rule changes, which open cases each may affect, adding a task to those cases, and marking a change as not affecting the firm. Ask on the Rule Updates page.",
   "visa-advisor": "Visa Advisor page: running the eligibility wizard, reading the report, and opening a case from a pathway. Ask on the Visa Advisor page.",
   "work-plans": "Work Plans page (formerly Templates): built-in and custom plans, step timing, duplicating, editing and deleting plans, and how timing affects task generation. Ask on the Work Plans page.",
 };

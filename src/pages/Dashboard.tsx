@@ -16,6 +16,7 @@ import {
   scopeTasksForAttention, scopeDeadlinesForAttention, AttentionScope,
 } from '../lib/attention';
 import { allDeadlines } from '../lib/deadlines';
+import { usePracticeRecords } from '../contexts/PracticeRecordsContext';
 import { isTaskClosed, statusChipFor, withStatus } from '../lib/taskStatus';
 import { describePlanSource, buildTaskPlanSummary } from '../lib/planActivity';
 import { isCaseClosed } from '../lib/caseStage';
@@ -143,6 +144,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onMoveTaskDate,
 }) => {
   const navigate = useNavigate();
+  const { visaGrants } = usePracticeRecords();
   const [boardScope, setBoardScope] = useState<ScopeFilter>(currentUserId ? 'mine' : 'all');
   // Step 1 · 1G.7 — Needs Attention and the stats below follow this scope,
   // "Mine" by default in cloud mode. Local mode is single-user, so scoping
@@ -323,8 +325,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     [overdueTasks, dueTodayTasks, cases, clients]
   );
   const scopedDeadlinesForAttention = useMemo(
-    () => scopeDeadlinesForAttention(allDeadlines(deadlines, clients), cases, attentionScope, currentUserId),
-    [deadlines, clients, cases, attentionScope, currentUserId]
+    () => scopeDeadlinesForAttention(allDeadlines(deadlines, clients, visaGrants.items), cases, attentionScope, currentUserId),
+    [deadlines, clients, visaGrants.items, cases, attentionScope, currentUserId]
   );
   const deadlineAttentionItems = useMemo(
     () => deadlineAttentionItemsFor(scopedDeadlinesForAttention, today, getCaseAndClient, getClientById),

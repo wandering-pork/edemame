@@ -1,8 +1,9 @@
-// Read-only admin console (docs/plans/admin-console.md). Rendered at /admin/* by App.tsx OUTSIDE
+// Admin console (docs/plans/admin-console.md). Rendered at /admin/* by App.tsx OUTSIDE
 // AuthProvider and the app shell, and linked from nowhere in the app. It never talks to Supabase
 // directly: everything goes through /api/admin/*, which checks the shared-login session cookie
 // (api/_lib/adminAuth.ts). It shows aggregates and account holders (names, emails, firm names),
-// never client or case content.
+// never client or case content. Read-only, apart from Rule updates, which writes the platform-wide
+// rule changes every firm sees.
 //
 // Every screen has its own URL (/admin/people, /admin/accounts/firm/<id>, ...), so a refresh keeps
 // your place, Back works, and a link to an account can be shared with another admin.
@@ -12,6 +13,7 @@ import { AdminApiError, adminApi } from '../../services/adminApi';
 import { LogoBrand } from '../../components/LogoBrand';
 import { AccountDetailRoute, AccountsScreen, AiCostsScreen, AlertsScreen } from './AdminScreens';
 import { ActivityScreen, OverviewScreen, PeopleScreen } from './AdminActivityScreens';
+import { RulesScreen } from './AdminRulesScreen';
 import { AdminSessionContext, focusRing, inputClass } from './adminUi';
 
 type AuthState = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
@@ -23,6 +25,7 @@ const NAV: { to: string; label: string; end?: boolean }[] = [
   { to: '/admin/accounts', label: 'Accounts' },
   { to: '/admin/ai-costs', label: 'AI costs' },
   { to: '/admin/alerts', label: 'Alerts' },
+  { to: '/admin/rules', label: 'Rule updates' },
 ];
 
 /** Keeps the console out of search engines while it's mounted (vercel.json also sends X-Robots-Tag). */
@@ -96,7 +99,7 @@ const AdminConsole: React.FC = () => {
           <div className="flex items-center justify-between gap-3 px-5 py-4 md:block md:px-5 md:pb-6 md:pt-6">
             <div>
               <LogoBrand size={112} />
-              <p className="mt-1 text-xs font-medium text-ink-soft">Admin, read-only</p>
+              <p className="mt-1 text-xs font-medium text-ink-soft">Admin</p>
             </div>
             <button type="button" onClick={signOut} className={`rounded-lg px-2 py-1 text-sm text-ink-soft hover:bg-ink/[0.05] hover:text-ink md:hidden ${focusRing}`}>
               Sign out
@@ -138,6 +141,7 @@ const AdminConsole: React.FC = () => {
               <Route path="accounts/:kind/:id" element={<AccountDetailRoute />} />
               <Route path="ai-costs" element={<AiCostsScreen />} />
               <Route path="alerts" element={<AlertsScreen />} />
+              <Route path="rules" element={<RulesScreen />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
           </div>
@@ -176,7 +180,7 @@ const LoginForm: React.FC<{ onSignedIn: () => void }> = ({ onSignedIn }) => {
     <form onSubmit={submit} className="mx-auto mt-20 max-w-sm rounded-xl border border-ink/10 bg-white p-8" aria-describedby={error ? 'admin-login-error' : undefined}>
       <LogoBrand size={120} />
       <h1 className="mt-6 font-serif text-2xl font-semibold tracking-tight text-ink">Admin console</h1>
-      <p className="mt-1 text-sm text-ink-soft">For the Edamame team. Read-only.</p>
+      <p className="mt-1 text-sm text-ink-soft">For the Edamame team.</p>
       <div className="mt-6 grid gap-2">
         <label className="text-sm font-medium text-ink" htmlFor="admin-username">Username</label>
         <input id="admin-username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={`${inputClass} w-full`} required />

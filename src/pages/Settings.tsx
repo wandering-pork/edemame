@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Theme, UsageEvent, FirmJobTitle } from '../types';
+import { Case, Client, Task, Theme, UsageEvent, FirmJobTitle } from '../types';
+import { CaseAccessSettings } from '../components/team/CaseAccessSettings';
 import { Moon, Sun, Save, Check, Palette, LogOut, FolderCog, AlertTriangle, Cloud, HardDrive, BarChart3, Building2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/ProfileContext';
@@ -32,9 +33,12 @@ const initialsOf = (s: string) =>
 interface SettingsProps {
   currentTheme: Theme;
   onThemeChange: (theme: Theme) => void;
+  cases: Case[];
+  clients: Client[];
+  tasks: Task[];
 }
 
-export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange }) => {
+export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange, cases, clients, tasks }) => {
   const [selectedTheme, setSelectedTheme] = useState<Theme>(currentTheme);
   const [hasChanges, setHasChanges] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -717,6 +721,8 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange 
                   View Team →
                 </Link>
               </div>
+
+              <CaseAccessSettings cases={cases} clients={clients} tasks={tasks} />
             </div>
 
             {/* Leave firm */}

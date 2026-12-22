@@ -21,6 +21,9 @@ import { EDIE_SKILL_PROMPTS, firstNameOf, type EdieSkillId } from '../lib/ediePa
 import { useEdie } from '../contexts/EdieContext';
 import { EdieButton } from '../components/edie/EdieButton';
 import { CaseOverview } from '../components/case-details/CaseOverview';
+import { AfterLodgement, deadlineForRequest, type AfterLodgementActions } from '../components/case-details/AfterLodgement';
+import { CaseAccessCard } from '../components/case-details/CaseAccessCard';
+import { isWithDepartment } from '../lib/afterLodgement';
 import { pathStages } from '../lib/progressPath';
 import { currentFocusTask, taskTimeline, checklistBreakdown, suggestQuickActions } from '../lib/caseOverview';
 import { DocumentChecklistGenerator, ADDITIONAL_DOCUMENTS_CATEGORY } from '../components/case-details/DocumentChecklistGenerator';
@@ -119,6 +122,8 @@ interface CaseDetailsProps {
   onCompleteStage: (caseId: string, stageName: string, updates: Task[]) => Promise<void>;
   /** Deletes the case with its tasks and deadlines, and updates app state. */
   onDeleteCase: (caseId: string) => Promise<void>;
+  /** What to do when the Department answers (Overview's After lodgement card). */
+  afterLodgement: AfterLodgementActions;
   /** Every Work Plan — offered in the subclass-change window. */
   templates: WorkflowTemplate[];
   onBack: () => void;
@@ -187,6 +192,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   onChangeCasePlan,
   onCompleteStage,
   onDeleteCase,
+  afterLodgement,
   templates,
   onBack
 }) => {
@@ -691,8 +697,23 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
     setQuickAddForm({ receivedDate, dueDate: addDaysISO(receivedDate, 28) });
   };
 
-  const handleQuickAddSubmit = () => {
+  const handleQuickAddSubmit = async () => {
     if (!quickAddKind || !quickAddForm.dueDate) return;
+    // Once lodged, this is the same thing as "They want more information" on the Overview, so record it the same way.
+    if (isWithDepartment(currentCase) && !currentCase.outcome) {
+      const request = {
+        id: uuidv4(), caseId: caseItem.id, kind: quickAddKind, receivedOn: quickAddForm.receivedDate, dueOn: quickAddForm.dueDate,
+        deadlineId: uuidv4(), items: [], createdAt: new Date().toISOString(),
+      };
+      try {
+        await afterLodgement.onRecordRequest(currentCase, request, deadlineForRequest(request, (applicant ?? client).id));
+        setQuickAddKind(null);
+      } catch (err) {
+        console.error('Could not record the request:', err);
+        toast.error("Couldn't save the request. Please try again.");
+      }
+      return;
+    }
     onAddDeadline({
       id: uuidv4(),
       kind: quickAddKind,
@@ -1320,7 +1341,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
                     </button>
                   ) : (
                     <button
-                      onClick={() => { setOutcomeDraft(''); setOutcomePickerOpen(true); setMoreOpen(false); }}
+                      onClick={() => { setOutcomeDraft(currentCase.outcome ?? ''); setOutcomePickerOpen(true); setMoreOpen(false); }}
                       title="Close the case and record its outcome"
                       className={menuItemCls}
                     >
@@ -1424,6 +1445,20 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
         <div className="min-w-0">
           {/* ── OVERVIEW ── */}
           {onOverview && (
+            <div className="mt-4 empty:hidden">
+              <AfterLodgement
+                caseItem={currentCase}
+                applicant={applicant ?? client}
+                tasks={caseTasks}
+                deadlines={deadlines}
+                visaSubclass={visaSubclass}
+                usePhases={phaseView.hasPhases}
+                ownerName={ownerName}
+                actions={afterLodgement}
+              />
+            </div>
+          )}
+          {onOverview && (
             <CaseOverview
               stage={currentCase.stage}
               onHold={!!currentCase.onHold}
@@ -1452,6 +1487,16 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
               onGenerateChecklist={() => openOrFocusTab(getCategoriesForSubclass(visaSubclass || '').length > 0 ? 'checklist-generator' : 'checklist')}
               readyToLodge={currentCase.stage === 'ready_to_lodge'}
             />
+          )}
+          {onOverview && (
+            <div className="mt-3.5 empty:hidden">
+              <CaseAccessCard
+                caseItem={currentCase}
+                tasks={caseTasks}
+                phase={phaseView.hasPhases ? phaseChoices.defaultRef : undefined}
+                onAddTask={onAddTask}
+              />
+            </div>
           )}
 
           {/* ── TASKS ── */}

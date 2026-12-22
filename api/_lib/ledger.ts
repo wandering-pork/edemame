@@ -58,6 +58,7 @@ export const TRACKED_PAGES = [
   'team_members',
   'clients',
   'visa_advisor',
+  'rule_updates',
   'cases',
   'case_details',
   'templates',

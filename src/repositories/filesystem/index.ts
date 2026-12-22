@@ -18,6 +18,10 @@ import type {
   UsageEvent,
   EligibilityAssessment,
   Deadline,
+  InfoRequest,
+  VisaGrant,
+  RuleDecision,
+  RuleApplication,
   VisaType,
   CasePhase,
 } from '@/types';
@@ -37,6 +41,7 @@ import type {
   IChatRepository,
   IEligibilityRepository,
   IDeadlineRepository,
+  IRepository,
   IVisaTypeRepository,
   ICasePhaseRepository,
   Repositories,
@@ -591,6 +596,35 @@ class FsDeadlineRepository implements IDeadlineRepository {
 }
 
 // ---------------------------------------------------------------------------
+// Plain records with no extra queries — one file per record in `dir`
+// ---------------------------------------------------------------------------
+
+class FsRecordRepository<T extends { id: string }> implements IRepository<T> {
+  constructor(private root: FileSystemDirectoryHandle, private dir: string) {}
+
+  async getAll(): Promise<T[]> {
+    return readAllInDir<T>(this.root, this.dir);
+  }
+
+  async getById(id: string): Promise<T | undefined> {
+    return (await readJson<T>(this.root, `${this.dir}/${id}.json`)) ?? undefined;
+  }
+
+  async create(item: T): Promise<T> {
+    await writeJson(this.root, `${this.dir}/${item.id}.json`, item);
+    return item;
+  }
+
+  async update(item: T): Promise<T> {
+    return this.create(item);
+  }
+
+  async delete(id: string): Promise<void> {
+    await deleteEntry(this.root, `${this.dir}/${id}.json`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
 
@@ -613,5 +647,9 @@ export function createFilesystemRepositories(root: FileSystemDirectoryHandle): R
     chat: new FsChatRepository(root),
     eligibility: new FsEligibilityRepository(root),
     deadlines: new FsDeadlineRepository(root),
+    infoRequests: new FsRecordRepository<InfoRequest>(root, 'info-requests'),
+    visaGrants: new FsRecordRepository<VisaGrant>(root, 'visa-grants'),
+    ruleDecisions: new FsRecordRepository<RuleDecision>(root, 'rule-decisions'),
+    ruleApplications: new FsRecordRepository<RuleApplication>(root, 'rule-applications'),
   };
 }

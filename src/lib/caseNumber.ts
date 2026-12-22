@@ -20,7 +20,11 @@ export function generateCaseNumber(existing: Case[], now: Date = new Date()): st
     if (Number(match[1]) !== year) continue;
     max = Math.max(max, Number(match[2]));
   }
-  return `${PREFIX}-${year}-${String(max + 1).padStart(4, '0')}`;
+  return formatCaseNumber(year, max + 1);
+}
+
+export function formatCaseNumber(year: number, sequence: number): string {
+  return `${PREFIX}-${year}-${String(sequence).padStart(4, '0')}`;
 }
 
 /**

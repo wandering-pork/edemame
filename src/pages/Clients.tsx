@@ -6,6 +6,8 @@ import { isCaseClosed } from '../lib/caseStage';
 import { Search, Plus, User, Users, Phone, Mail, MapPin, ChevronDown, ChevronUp, ChevronRight, Briefcase, Upload, Globe, FileText, Scan, Check } from 'lucide-react';
 import { CsvImport } from '../components/CsvImport';
 import { PassportScanner } from '../components/PassportScanner';
+import { VisaExpiries } from '../components/VisaExpiries';
+import { LimitedAccessNote } from '../components/LimitedAccessNote';
 import { v4 as uuidv4 } from 'uuid';
 import { format } from 'date-fns';
 
@@ -31,6 +33,7 @@ const getInitials = (name: string) =>
 
 export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddClient, onUpdateClient }) => {
   const navigate = useNavigate();
+  const [view, setView] = useState<'clients' | 'visas'>('clients');
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedClientId, setExpandedClientId] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -47,6 +50,7 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
   useEffect(() => {
     if (!focusClientId) return;
     if (!clients.some(c => c.id === focusClientId)) return;
+    setView('clients');
     setSearchTerm('');
     setExpandedClientId(focusClientId);
     // Let the expanded row render before scrolling to it. The router state is
@@ -183,8 +187,9 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
                 Clients
               </h1>
               <p className="text-[13px] text-ink-soft dark:text-plate-ink-soft mt-1">
-                Manage client profiles and case history
+                {view === 'clients' ? 'Manage client profiles and case history' : 'The visa each client holds now, soonest to expire first'}
               </p>
+              <LimitedAccessNote className="mt-1" />
             </div>
             <div className="flex gap-2">
               <button
@@ -204,6 +209,21 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
             </div>
           </div>
 
+          <div role="tablist" aria-label="Clients views" className="flex gap-0.5 border-b border-ink/10 dark:border-plate-ink/15">
+            {([['clients', 'Clients'], ['visas', 'Visa expiries']] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={view === value}
+                onClick={() => setView(value)}
+                className={`px-4 py-2.5 text-[13px] font-semibold border-b-2 -mb-px whitespace-nowrap transition-colors ${view === value ? 'border-edamame text-ink dark:text-plate-ink' : 'border-transparent text-ink-faint dark:text-plate-ink-faint hover:text-ink-soft dark:hover:text-plate-ink-soft'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="relative sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint dark:text-plate-ink-faint" size={16} strokeWidth={1.8} />
             <input
@@ -216,8 +236,10 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
           </div>
         </div>
 
+        {view === 'visas' && <VisaExpiries clients={clients} cases={cases} search={searchTerm} />}
+
         {/* Clients list */}
-        <div className="bg-paper-2 dark:bg-plate-card rounded-xl border border-ink/15 dark:border-plate-ink/20 shadow-sm overflow-hidden">
+        {view === 'clients' && <div className="bg-paper-2 dark:bg-plate-card rounded-xl border border-ink/15 dark:border-plate-ink/20 shadow-sm overflow-hidden">
           {/* Table header */}
           <div className="grid grid-cols-12 gap-3 px-5 py-[11px] bg-paper-2/80 dark:bg-plate-card/60">
             <div className="col-span-3 text-[9.5px] font-bold text-ink-faint dark:text-plate-ink-faint uppercase tracking-[0.11em]">Name</div>
@@ -395,7 +417,7 @@ export const Clients: React.FC<ClientsProps> = ({ clients, cases, tasks, onAddCl
               );
             })
           )}
-        </div>
+        </div>}
 
         {/* Add/Edit Client Modal */}
         {isModalOpen && (

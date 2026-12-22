@@ -6,6 +6,7 @@
 //   GET  /api/admin/me | overview | accounts | account | ai-costs | alerts
 //            | people | funnel | activity | engagement
 //                                              (each runs requireAdmin() first)
+//   GET|POST /api/admin/rules                  (the only one that writes; requireAdmin() first)
 //
 // Methods, auth checks, status codes, headers and the CSV export all live in
 // the per-action handlers in this folder; an unknown action is a 404.
@@ -24,6 +25,7 @@ import { adminLogoutHandler } from "./logout";
 import { createAdminMeHandler } from "./me";
 import { createAdminOverviewHandler } from "./overview";
 import { createAdminPeopleHandler } from "./people";
+import { createAdminRulesHandler } from "./rules";
 
 export const ADMIN_PREFIX = "/api/admin/";
 
@@ -50,6 +52,7 @@ export function createAdminRouter(deps: AdminRouterDeps = {}) {
     ["funnel", createAdminFunnelHandler(deps)],
     ["activity", createAdminActivityHandler(deps)],
     ["engagement", createAdminEngagementHandler(deps)],
+    ["rules", createAdminRulesHandler(deps)],
   ]);
 
   return async function handler(req: AdminRequest, res: AdminResponse) {

@@ -14,6 +14,8 @@ interface NewCaseProps {
   templates: WorkflowTemplate[];
   clients: Client[];
   suggestedTemplateKeyword?: string | null;
+  /** Start with this client already chosen. */
+  initialClientId?: string;
   onTasksConfirmed: (tasks: Task[], newCase: Case) => void;
   onChangeView: (view: any) => void;
 }
@@ -99,14 +101,14 @@ function getGuidedChips(template: WorkflowTemplate | undefined): string[] {
 // Time between each task row streaming into view during the "generating" phase.
 const REVEAL_DELAY_MS = 220;
 
-export const NewCase: React.FC<NewCaseProps> = ({ templates, clients, suggestedTemplateKeyword, onTasksConfirmed, onChangeView: onGoBack }) => {
+export const NewCase: React.FC<NewCaseProps> = ({ templates, clients, suggestedTemplateKeyword, initialClientId, onTasksConfirmed, onChangeView: onGoBack }) => {
   const [step, setStep] = useState<'input' | 'generating' | 'review'>('input');
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Form State
-  const [clientId, setClientId] = useState('');
+  const [clientId, setClientId] = useState(initialClientId && clients.some(c => c.id === initialClientId) ? initialClientId : '');
   const [description, setDescription] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [startDate, setStartDate] = useState(toLocalISODate());
@@ -122,7 +124,7 @@ export const NewCase: React.FC<NewCaseProps> = ({ templates, clients, suggestedT
 
   // Custom Select State
   const [isClientDropdownOpen, setIsClientDropdownOpen] = useState(false);
-  const [clientSearchTerm, setClientSearchTerm] = useState('');
+  const [clientSearchTerm, setClientSearchTerm] = useState(() => clients.find(c => c.id === initialClientId)?.name ?? '');
 
   const [generatedTasks, setGeneratedTasks] = useState<Partial<Task>[]>([]);
   // Rows revealed so far during the "generating" phase's stream-in animation.

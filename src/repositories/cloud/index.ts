@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabaseClient';
 import { normalizeTask } from '@/lib/taskStatus';
 import { normalizeTemplate } from '@/lib/templateTiming';
-import { generateCaseNumber } from '@/lib/caseNumber';
+import { formatCaseNumber, generateCaseNumber } from '@/lib/caseNumber';
 import { normalizeCase, deriveLegacyStatus } from '@/lib/caseStage';
 import { isSoleActiveMember, type ActiveFirmMember } from '@/lib/cloudSwitchTarget';
 import type {
@@ -22,6 +22,10 @@ import type {
   Deadline,
   VisaType,
   CasePhase,
+  InfoRequest,
+  VisaGrant,
+  RuleDecision,
+  RuleApplication,
 } from '@/types';
 import type {
   IClientRepository,
@@ -263,10 +267,20 @@ class CloudCaseRepository implements ICaseRepository {
       const { error } = await supabase.from('cases').upsert(caseToRow(this.userId, this.firmId, toInsert), { onConflict: 'id' });
       if (!error) return toInsert;
       if (!isCaseNumberConflict(error) || attempt === 2) throw error;
-      const existing = await this.getAll();
-      toInsert = { ...toInsert, caseNumber: generateCaseNumber(existing) };
+      toInsert = { ...toInsert, caseNumber: await this.nextCaseNumber() };
     }
     return toInsert;
+  }
+
+  /**
+   * Asks the database, because a Member limited to their own cases can't see
+   * the numbers already used on everyone else's.
+   */
+  private async nextCaseNumber(): Promise<string> {
+    const year = new Date().getFullYear();
+    const { data, error } = await supabase.rpc('max_case_sequence', { f: this.firmId, p_year: year });
+    if (error || typeof data !== 'number') return generateCaseNumber(await this.getAll());
+    return formatCaseNumber(year, data + 1);
   }
 
   async update(item: Case): Promise<Case> {
@@ -1304,6 +1318,119 @@ class CloudDeadlineRepository implements IDeadlineRepository {
 }
 
 // ---------------------------------------------------------------------------
+// After lodgement: information requests and the visas clients hold
+// ---------------------------------------------------------------------------
+
+export const infoRequestToRow = (userId: string, firmId: string, r: InfoRequest) => ({
+  id: r.id,
+  user_id: userId,
+  firm_id: firmId,
+  case_id: r.caseId,
+  kind: r.kind,
+  received_on: r.receivedOn,
+  due_on: r.dueOn,
+  deadline_id: r.deadlineId ?? null,
+  items: r.items,
+  reply_sent_on: r.replySentOn ?? null,
+  created_at: r.createdAt,
+});
+
+export const rowToInfoRequest = (row: any): InfoRequest => ({
+  id: row.id,
+  userId: row.user_id,
+  caseId: row.case_id,
+  kind: row.kind,
+  receivedOn: row.received_on,
+  dueOn: row.due_on,
+  deadlineId: row.deadline_id ?? undefined,
+  items: row.items ?? [],
+  replySentOn: row.reply_sent_on ?? undefined,
+  createdAt: row.created_at,
+});
+
+export const visaGrantToRow = (userId: string, firmId: string, g: VisaGrant) => ({
+  id: g.id,
+  user_id: userId,
+  firm_id: firmId,
+  client_id: g.clientId,
+  case_id: g.caseId ?? null,
+  visa_subclass: g.visaSubclass,
+  granted_on: g.grantedOn ?? null,
+  expires_on: g.expiresOn ?? null,
+  conditions: g.conditions,
+  notes: g.notes ?? null,
+  created_at: g.createdAt,
+});
+
+export const rowToVisaGrant = (row: any): VisaGrant => ({
+  id: row.id,
+  userId: row.user_id,
+  clientId: row.client_id,
+  caseId: row.case_id ?? undefined,
+  visaSubclass: row.visa_subclass,
+  grantedOn: row.granted_on ?? undefined,
+  expiresOn: row.expires_on ?? undefined,
+  conditions: row.conditions ?? [],
+  notes: row.notes ?? undefined,
+  createdAt: row.created_at,
+});
+
+// ---------------------------------------------------------------------------
+// Rule updates: what this firm did about each one
+// ---------------------------------------------------------------------------
+
+export const ruleDecisionToRow = (userId: string, firmId: string, d: RuleDecision) => ({
+  id: d.id,
+  user_id: userId,
+  firm_id: firmId,
+  rule_change_id: d.ruleChangeId,
+  status: d.status,
+  decided_at: d.decidedAt,
+});
+
+export const rowToRuleDecision = (row: any): RuleDecision => ({
+  id: row.id,
+  userId: row.user_id,
+  ruleChangeId: row.rule_change_id,
+  status: row.status,
+  decidedAt: row.decided_at,
+});
+
+export const ruleApplicationToRow = (userId: string, firmId: string, a: RuleApplication) => ({
+  id: a.id,
+  user_id: userId,
+  firm_id: firmId,
+  rule_change_id: a.ruleChangeId,
+  case_id: a.caseId,
+  task_id: a.taskId,
+  applied_at: a.appliedAt,
+});
+
+export const rowToRuleApplication = (row: any): RuleApplication => ({
+  id: row.id,
+  userId: row.user_id,
+  ruleChangeId: row.rule_change_id,
+  caseId: row.case_id,
+  taskId: row.task_id,
+  appliedAt: row.applied_at,
+});
+
+/**
+ * Creating is a plain insert, not the usual upsert: if a colleague has already
+ * added this rule's task to the case, the database refuses the second one and
+ * the caller doesn't make a duplicate task.
+ */
+class CloudRuleApplicationRepository extends CloudReferenceListRepository<RuleApplication> {
+  constructor(userId: string, firmId: string) { super(userId, firmId, 'rule_applications', ruleApplicationToRow, rowToRuleApplication); }
+
+  async create(item: RuleApplication): Promise<RuleApplication> {
+    const { error } = await supabase.from('rule_applications').insert(ruleApplicationToRow(this.userId, this.firmId, item));
+    if (error) throw error;
+    return item;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
 
@@ -1348,5 +1475,9 @@ export function createCloudRepositories(userId: string, firmId: string): Reposit
     chat: new CloudChatRepository(userId, firmId),
     eligibility: new CloudEligibilityRepository(userId, firmId),
     deadlines: new CloudDeadlineRepository(userId, firmId),
+    infoRequests: new CloudReferenceListRepository<InfoRequest>(userId, firmId, 'info_requests', infoRequestToRow, rowToInfoRequest),
+    visaGrants: new CloudReferenceListRepository<VisaGrant>(userId, firmId, 'visa_grants', visaGrantToRow, rowToVisaGrant),
+    ruleDecisions: new CloudReferenceListRepository<RuleDecision>(userId, firmId, 'rule_decisions', ruleDecisionToRow, rowToRuleDecision),
+    ruleApplications: new CloudRuleApplicationRepository(userId, firmId),
   };
 }

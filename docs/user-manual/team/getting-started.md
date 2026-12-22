@@ -32,6 +32,22 @@ Every team member has an access role — what they can do — and a job title, w
 is just a label shown on the Team page and in pickers — it doesn't grant or restrict anything.
 Everyone can set their own job title; Owners and Admins can also set it for a Member.
 
+## Which cases Members can see
+
+By default everyone in the firm can open every client and case. An Owner can change this in
+**Settings → Firm → Which cases can Members see?** to **Only their own cases**: the cases a Member
+owns, and cases where they've been given a task. **Preview what someone sees** shows the result for
+each person before you save. The change applies straight away.
+
+- Owners and Admins always see everything.
+- The limit covers clients, files, tasks, search, Team View and Edie too.
+- To let a Member into a case, give them a task on it. On the case's Overview tab, **Who can see this
+  case** lists everyone and has a **Give a task** button.
+- A finished task still counts. Access ends when the case is closed, unless they own the case.
+- A Member who opens a case they can't see gets "You don't have access to this case".
+- A limited Member always becomes the owner of a case they create. They can hand it to someone else
+  afterwards, but then lose access unless they have a task on it.
+
 ## Inviting someone
 
 From **Team Members** (Owners and Admins — everyone else sees a read-only list):

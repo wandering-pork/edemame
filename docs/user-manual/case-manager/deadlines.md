@@ -24,7 +24,8 @@ Click **Add deadline**, choose a kind, give it a title and a due date, and optio
 Click **+ s56** or **+ s57** to quick-add a document/information request response deadline. Enter
 the date the request was **received** — the due date defaults to **28 days later**, since that's
 the typical response window, but it's editable right there because the actual period varies by
-request. Confirm before it's saved.
+request. Confirm before it's saved. On a lodged case this also opens the request on the Overview tab,
+where you can tick off what the client sends (see [After lodgement](after-lodgement.md)).
 
 ## Passport expiry — auto-tracked
 

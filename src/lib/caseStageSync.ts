@@ -1,4 +1,4 @@
-import type { CasePhase, CaseStage } from '../types';
+import type { CaseOutcome, CasePhase, CaseStage } from '../types';
 import { CASE_STAGE_LABELS } from './caseStage';
 import { CONSULTATION_PHASE_KEY, sortCasePhases } from './casePhases';
 import { phaseRef, type CasePhaseView } from './phaseGrouping';
@@ -54,10 +54,13 @@ export function stageForPhase(ref: string, phases: CasePhase[]): CaseStage {
  * The stage a case should be at given its tasks, or `null` to leave it as is:
  * closed cases (only Reopen moves them), cases with no phase information
  * (older AI-only plans, or no tasks yet), Consultation while the case is
- * still at an early stage, and Lodged while it's at Information requested.
+ * still at an early stage, Lodged while it's at Information requested, and a
+ * refused case (it stays at Decision until someone closes it, even with
+ * leftover Lodged tasks).
  */
-export function syncedCaseStage(current: CaseStage, view: CasePhaseView, phases: CasePhase[]): CaseStage | null {
+export function syncedCaseStage(current: CaseStage, view: CasePhaseView, phases: CasePhase[], outcome?: CaseOutcome): CaseStage | null {
   if (current === 'closed' || !view.hasPhases) return null;
+  if (current === 'decision' && outcome === 'refused') return null;
   const target = stageForPhase(view.currentPhaseRef, phases);
   if (target === 'assessment' && CONSULTATION_STAGES.has(current)) return null;
   if (target === 'lodged' && current === 'info_requested') return null;
