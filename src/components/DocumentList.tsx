@@ -4,6 +4,7 @@ import { useFirm } from '@/contexts/FirmContext';
 import { canDeleteFirmData } from '@/lib/firmDirectory';
 import { format } from 'date-fns';
 import { FileText, Image, Download, Trash2, File, Eye, AlertTriangle, Package, Pencil, Check, X } from 'lucide-react';
+import { downloadBlob, openDocumentBlob } from '@/lib/openDocument';
 import type { Document, Aspect820 } from '../types';
 import { ASPECTS_820, ASPECT_ORDER_820 } from '../lib/aspects820';
 import { DocumentTypeBadge, DocumentTypePicker } from './DocumentTypePicker';
@@ -123,23 +124,13 @@ export const DocumentList: React.FC<DocumentListProps> = ({ caseId, refreshKey, 
   const handleDownload = async (doc: Document) => {
     const blob = await repos.documents.getFileData(doc);
     if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = doc.fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, doc.fileName);
   };
 
   const handlePreview = async (doc: Document) => {
     const blob = await repos.documents.getFileData(doc);
     if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    window.open(url, '_blank');
-    // Delay revoke so the new tab can load
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    openDocumentBlob(blob, doc.fileName);
   };
 
   const handleAssignAspect = async (doc: Document, next: Aspect820 | undefined) => {

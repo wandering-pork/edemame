@@ -119,12 +119,12 @@ describe('keepalive cron', () => {
     expect(res.body).toEqual({ ok: true, pingedAt: NOW.toISOString() });
   });
 
-  it('stays open when CRON_SECRET is unset (unchanged behaviour; it only does an anon read)', async () => {
+  it('fails closed when CRON_SECRET is unset', async () => {
     const fetchFn = okFetch();
     const res = mockRes();
     await keepalive({ ...SUPABASE }, fetchFn)(req(undefined, 'keepalive'), res);
-    expect(res.statusCode).toBe(200);
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(res.statusCode).toBe(401);
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 
   it('500s when Supabase env vars are missing or the ping fails', async () => {

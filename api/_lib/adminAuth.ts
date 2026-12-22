@@ -1,9 +1,15 @@
 // Admin console sign-in (docs/plans/admin-console.md, "What was built").
 //
-// ONE shared admin login, no Supabase account: ADMIN_USERNAME + ADMIN_PASSWORD
-// are checked by POST /api/admin/login, which sets an HttpOnly cookie holding
-// an HMAC-SHA256-signed `{ exp }` token. Every other /api/admin/* endpoint
-// calls requireAdmin() first.
+// Two ways in, chosen by env. Either way POST /api/admin/login sets an HttpOnly
+// cookie holding an HMAC-SHA256-signed token, and every other /api/admin/*
+// endpoint calls requireAdmin() first.
+//
+// 1. Individual (ADMIN_EMAILS set, comma-separated): each person signs in with
+//    their own Edamame account, which must have two-step sign-in. The token
+//    carries their email, re-checked against ADMIN_EMAILS on every request, and
+//    admin_audit_log records what they open. The shared login stops working.
+// 2. Shared (ADMIN_EMAILS unset): one ADMIN_USERNAME + ADMIN_PASSWORD, `{ exp }`
+//    token. Kept so nobody is locked out before ADMIN_EMAILS is set.
 //
 // Fails closed: if ADMIN_USERNAME, ADMIN_PASSWORD or ADMIN_SESSION_SECRET is
 // unset, or ADMIN_PASSWORD is shorter than MIN_PASSWORD_LENGTH, every admin
@@ -45,6 +51,8 @@ export interface AdminConfig {
   username: string;
   password: string;
   sessionSecret: string;
+  /** Set (lowercase) when the console uses individual sign-ins; username and password are then empty. */
+  emails?: string[];
 }
 
 export type EnvLike = Record<string, string | undefined>;
@@ -54,6 +62,10 @@ export function readAdminConfig(env: EnvLike = process.env): AdminConfig | null 
   const username = env.ADMIN_USERNAME;
   const password = env.ADMIN_PASSWORD;
   const sessionSecret = env.ADMIN_SESSION_SECRET;
+  if (env.ADMIN_EMAILS?.trim()) {
+    const emails = env.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@'));
+    return sessionSecret && emails.length > 0 ? { username: '', password: '', sessionSecret, emails } : null;
+  }
   if (!username || !password || !sessionSecret) return null;
   if (password.length < MIN_PASSWORD_LENGTH) return null;
   return { username, password, sessionSecret };
@@ -95,35 +107,43 @@ function mac(config: AdminConfig, payload: string): Buffer {
   return createHmac('sha256', signingKey(config)).update(payload, 'utf8').digest();
 }
 
-/** A signed session token: base64url(JSON {exp}) "." base64url(HMAC). exp is in seconds. */
-export function signSession(config: AdminConfig, nowMs: number): string {
+/** A signed session token: base64url(JSON {exp, email?}) "." base64url(HMAC). exp is in seconds. */
+export function signSession(config: AdminConfig, nowMs: number, email?: string): string {
   const exp = Math.floor(nowMs / 1000) + SESSION_TTL_SECONDS;
-  const payload = base64url(Buffer.from(JSON.stringify({ exp }), 'utf8'));
+  const payload = base64url(Buffer.from(JSON.stringify(email ? { exp, email } : { exp }), 'utf8'));
   return `${payload}.${base64url(mac(config, payload))}`;
 }
 
 /** True only for an untampered token whose expiry is in the future (and not beyond one TTL away). */
 export function verifySession(config: AdminConfig, token: string | undefined, nowMs: number): boolean {
-  if (!token || token.length > 512) return false;
+  return readSession(config, token, nowMs) !== null;
+}
+
+/** The session behind a valid token, or null. With individual sign-ins the email must still be on the list. */
+export function readSession(config: AdminConfig, token: string | undefined, nowMs: number): { email: string | null } | null {
+  if (!token || token.length > 1024) return null;
   const parts = token.split('.');
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payload, sig] = parts;
   const given = fromBase64url(sig);
-  if (!given) return false;
+  if (!given) return null;
   const expected = mac(config, payload);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return false;
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   const raw = fromBase64url(payload);
-  if (!raw) return false;
+  if (!raw) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw.toString('utf8'));
   } catch {
-    return false;
+    return null;
   }
   const exp = (parsed as { exp?: unknown } | null)?.exp;
-  if (typeof exp !== 'number' || !Number.isFinite(exp)) return false;
+  if (typeof exp !== 'number' || !Number.isFinite(exp)) return null;
   const nowSec = nowMs / 1000;
-  return exp > nowSec && exp <= nowSec + SESSION_TTL_SECONDS + 60;
+  if (!(exp > nowSec && exp <= nowSec + SESSION_TTL_SECONDS + 60)) return null;
+  if (!config.emails) return { email: null };
+  const email = (parsed as { email?: unknown }).email;
+  return typeof email === 'string' && config.emails.includes(email) ? { email } : null;
 }
 
 /** Minimal Cookie header parser (no dependency). Later duplicates don't override the first. */
@@ -208,8 +228,16 @@ export function requireAdmin(req: AdminRequest, res: AdminResponse, deps: AdminA
   const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
   const now = deps.now ? deps.now() : Date.now();
   if (!verifySession(config, token, now)) {
-    res.status(401).json({ error: 'Not signed in' });
+    // The code tells the sign-in page which form to show.
+    res.status(401).json({ error: 'Not signed in', ...(config.emails ? { code: 'individual_login' } : {}) });
     return null;
   }
   return config;
+}
+
+/** The signed-in admin's email, or null (not signed in, or the shared login). */
+export function adminEmail(req: AdminRequest, deps: AdminAuthDeps = {}): string | null {
+  const config = readAdminConfig(deps.env ? deps.env() : process.env);
+  if (!config?.emails) return null;
+  return readSession(config, parseCookies(req.headers.cookie)[COOKIE_NAME], deps.now ? deps.now() : Date.now())?.email ?? null;
 }

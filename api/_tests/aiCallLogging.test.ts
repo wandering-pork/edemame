@@ -224,6 +224,14 @@ describe('api/generate-tasks', () => {
 // --- scan-passport-gemini -------------------------------------------------------------------
 
 describe('api/scan-passport-gemini', () => {
+  it('refuses files that are not photos, or are too big, before calling the AI', async () => {
+    await scanPassport(req({ imageBase64: 'aGVsbG8=', mimeType: 'text/html' }), currentRes as any);
+    expect(currentRes.statusCode).toBe(400);
+    await scanPassport(req({ imageBase64: 'a'.repeat(9_500_001), mimeType: 'image/png' }), currentRes as any);
+    expect(currentRes.statusCode).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   const extracted = JSON.stringify({
     firstName: 'Jane', lastName: 'Doe', dateOfBirth: '1990-01-01', nationality: 'NZ',
     passportNumber: 'LA123456', expiryDate: '2030-01-01', gender: 'Female',

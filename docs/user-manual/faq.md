@@ -72,8 +72,33 @@ your linked local folder does not require a live connection once the folder is l
 
 On the sign-in screen, click **Send reset link** next to the password field and enter your email.
 You'll get an email with a link that opens a "Set a new password" page — choose a new password
-there and you'll be signed in with it right away. If the link says it has expired or was already
+there (at least 12 characters) and you'll be signed in with it right away. If you use two-step
+sign-in, you'll be asked for a code first. If the link says it has expired or was already
 used, go back to the sign-in screen and request a new one; each link works once.
+
+## How do I turn on two-step sign-in?
+
+Two-step sign-in asks for a code from an app on your phone as well as your password, so a stolen
+password isn't enough to open your account. It's optional, and each person turns it on for
+themselves.
+
+1. Open **Settings → Account** and click **Turn on** next to **Two-step sign-in**.
+2. Scan the QR code with an authenticator app, such as Google Authenticator, Microsoft
+   Authenticator or 1Password. If you can't scan it, type in the key shown beside it.
+3. Enter the six-digit code the app shows and click **Confirm**.
+
+From then on you enter a code each time you sign in. Click **Add a backup** to set up a second phone
+or a password manager. If you lose your only authenticator, contact Edamame support. To turn it off,
+click **Remove** next to the authenticator, then **Turn off**.
+
+If a code doesn't work, use the newest one (they change every 30 seconds) and check that your phone
+sets its time automatically.
+
+## I lost a laptop or used a shared computer. How do I sign out everywhere?
+
+Open **Settings → Account**, click **Sign out of all devices**, then **Sign out everywhere**. A device
+that's open right now can keep working for up to about an hour. **Log out** only signs out the device
+you're on.
 
 ## I got an error about an email limit / rate limit when signing up, resetting my password, or sending an invite
 

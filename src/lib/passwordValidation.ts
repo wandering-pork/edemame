@@ -3,7 +3,10 @@
  * form) and password reset (pages/ResetPassword.tsx), so both surfaces agree
  * on the same minimum-length rule.
  */
-export const MIN_PASSWORD_LENGTH = 6;
+export const MIN_PASSWORD_LENGTH = 12;
+
+/** Shown under every "choose a password" field. */
+export const PASSWORD_HINT = `At least ${MIN_PASSWORD_LENGTH} characters. A few unrelated words work well.`;
 
 /**
  * Returns an error message if `password`/`confirm` don't satisfy the rules,

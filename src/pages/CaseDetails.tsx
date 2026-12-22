@@ -77,6 +77,7 @@ import {
   Pencil,
   Search,
 } from 'lucide-react';
+import { openDocumentBlob } from '@/lib/openDocument';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import type { Document, EligibilityAssessment } from '../types';
@@ -553,9 +554,7 @@ export const CaseDetails: React.FC<CaseDetailsProps> = ({
   const handleChecklistPreview = async (doc: Document) => {
     const blob = await repos.documents.getFileData(doc);
     if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    window.open(url, '_blank');
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    openDocumentBlob(blob, doc.fileName);
   };
 
   /** CF-4: "Remove file" from the Case Files rail's hover menu. */

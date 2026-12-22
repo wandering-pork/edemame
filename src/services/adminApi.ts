@@ -271,7 +271,10 @@ export const adminApi = {
   publishRule: (id: string, checkedBy: string) => postRules({ action: 'publish', id, checkedBy }),
   withdrawRule: (id: string) => postRules({ action: 'withdraw', id }),
   deleteRule: (id: string) => postRules({ action: 'delete', id }),
-  me: () => request<{ signedIn: boolean }>('me'),
+  me: () => request<{ signedIn: boolean; email?: string }>('me'),
+  /** Individual sign-in: opens the console with the person's own Edamame session. */
+  loginWithSession: (accessToken: string) =>
+    request<{ ok: true }>('login', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } }),
   login: (username: string, password: string) =>
     request<{ ok: true }>('login', {
       method: 'POST',

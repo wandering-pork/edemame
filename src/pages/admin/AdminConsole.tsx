@@ -1,7 +1,7 @@
 // Admin console (docs/plans/admin-console.md). Rendered at /admin/* by App.tsx OUTSIDE
-// AuthProvider and the app shell, and linked from nowhere in the app. It never talks to Supabase
-// directly: everything goes through /api/admin/*, which checks the shared-login session cookie
-// (api/_lib/adminAuth.ts). It shows aggregates and account holders (names, emails, firm names),
+// AuthProvider and the app shell, and linked from nowhere in the app. Its data
+// all comes through /api/admin/*, which checks the admin session cookie (api/_lib/adminAuth.ts).
+// Supabase is used only to sign in, and only when ADMIN_EMAILS is set (AdminAccountLogin). It shows aggregates and account holders (names, emails, firm names),
 // never client or case content. Read-only, apart from Rule updates, which writes the platform-wide
 // rule changes every firm sees.
 //
@@ -13,6 +13,7 @@ import { AdminApiError, adminApi } from '../../services/adminApi';
 import { LogoBrand } from '../../components/LogoBrand';
 import { AccountDetailRoute, AccountsScreen, AiCostsScreen, AlertsScreen } from './AdminScreens';
 import { ActivityScreen, OverviewScreen, PeopleScreen } from './AdminActivityScreens';
+import { AdminAccountLogin } from './AdminAccountLogin';
 import { RulesScreen } from './AdminRulesScreen';
 import { AdminSessionContext, focusRing, inputClass } from './adminUi';
 
@@ -47,14 +48,16 @@ function useNoIndex() {
 const AdminConsole: React.FC = () => {
   useNoIndex();
   const [auth, setAuth] = useState<AuthState>('checking');
+  const [individual, setIndividual] = useState(false);
   const [unavailableMessage, setUnavailableMessage] = useState('');
 
   const check = useCallback(async () => {
     try {
-      await adminApi.me();
+      setIndividual(!!(await adminApi.me()).email);
       setAuth('signed-in');
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
+        setIndividual(err.code === 'individual_login');
         setAuth('signed-out');
       } else {
         setUnavailableMessage(err instanceof Error ? err.message : 'Something went wrong.');
@@ -89,7 +92,11 @@ const AdminConsole: React.FC = () => {
     );
   }
   if (auth === 'signed-out') {
-    return <Frame><LoginForm onSignedIn={() => setAuth('signed-in')} /></Frame>;
+    return (
+      <Frame>
+        {individual ? <AdminAccountLogin onSignedIn={() => setAuth('signed-in')} /> : <LoginForm onSignedIn={() => setAuth('signed-in')} />}
+      </Frame>
+    );
   }
 
   return (

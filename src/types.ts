@@ -739,6 +739,9 @@ export type FocusMessageKind = 'text' | 'issue-draft' | 'issue-filed';
 export interface FocusIssueDraft {
   title: string;
   body: string;
+  /** Proof the server wrote this text, needed to file it (api/_lib/issueDraft.ts). Absent on old drafts. */
+  signature?: string;
+  expiresAt?: number;
 }
 
 export interface FocusChatMessage {

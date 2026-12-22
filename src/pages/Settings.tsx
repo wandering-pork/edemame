@@ -4,6 +4,7 @@ import { Case, Client, Task, Theme, UsageEvent, FirmJobTitle } from '../types';
 import { CaseAccessSettings } from '../components/team/CaseAccessSettings';
 import { Moon, Sun, Save, Check, Palette, LogOut, FolderCog, AlertTriangle, Cloud, HardDrive, BarChart3, Building2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { TwoStepSettings } from '@/components/TwoStepSettings';
 import { useProfile } from '@/contexts/ProfileContext';
 import { useLocalFolder } from '@/contexts/LocalFolderContext';
 import { useRepositories } from '@/contexts/RepositoryContext';
@@ -358,6 +359,16 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange,
   const handleSignOut = async () => {
     await signOut();
     navigate('/', { replace: true });
+  };
+
+  const [signOutAll, setSignOutAll] = useState<'idle' | 'confirm' | 'failed'>('idle');
+  const handleSignOutEverywhere = async () => {
+    try {
+      await signOut({ everywhere: true });
+      navigate('/', { replace: true });
+    } catch {
+      setSignOutAll('failed');
+    }
   };
 
   useEffect(() => {
@@ -940,6 +951,26 @@ export const Settings: React.FC<SettingsProps> = ({ currentTheme, onThemeChange,
                 Log out
               </button>
             </div>
+            <div className="flex items-center justify-between gap-3 mt-3 text-[12.5px] text-ink-soft dark:text-plate-ink-soft">
+              <span role={signOutAll === 'failed' ? 'alert' : undefined}>
+                {signOutAll === 'confirm' ? 'Sign out on every device, including this one?'
+                  : signOutAll === 'failed' ? "Couldn't sign out your other devices. Check your connection and try again."
+                  : 'Lost a device, or used a shared computer?'}
+              </span>
+              <span className="flex gap-3 flex-shrink-0">
+                {signOutAll === 'confirm' && (
+                  <button type="button" onClick={() => setSignOutAll('idle')} className="focus-ring rounded font-semibold hover:underline">Cancel</button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => (signOutAll === 'confirm' ? void handleSignOutEverywhere() : setSignOutAll('confirm'))}
+                  className="focus-ring rounded font-semibold text-red-600 dark:text-red-400 hover:underline"
+                >
+                  {signOutAll === 'confirm' ? 'Sign out everywhere' : 'Sign out of all devices'}
+                </button>
+              </span>
+            </div>
+            {isSupabaseConfigured && <TwoStepSettings />}
           </div>
         </div>
 

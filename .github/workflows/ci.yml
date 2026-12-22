@@ -29,8 +29,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Known vulnerabilities in dependencies
+        run: npm audit --audit-level=high
+
       - name: TypeScript type check
         run: npm run lint
+
+      - name: Tests
+        run: npx vitest run
 
       - name: Build
         run: npm run build

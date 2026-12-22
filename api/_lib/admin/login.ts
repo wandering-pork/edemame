@@ -11,7 +11,9 @@ import {
   type EnvLike,
 } from "../adminAuth";
 import { createHash } from "node:crypto";
+import { verifySupabaseUser } from "../auth";
 import { serviceRoleConfigured, serviceRoleRest } from "../firms";
+import { auditAdmin } from "./audit";
 
 export interface AdminLoginDeps {
   env?: () => EnvLike;
@@ -21,6 +23,8 @@ export interface AdminLoginDeps {
   /** Service-role REST, for the attempt limit (admin_login_attempt). */
   rest?: typeof serviceRoleRest;
   serviceConfigured?: () => boolean;
+  /** Resolves the Edamame session behind an individual sign-in. */
+  verifyUser?: typeof verifySupabaseUser;
 }
 
 /** The caller's IP as Vercel reports it, hashed: the limit only needs to tell callers apart. */
@@ -56,6 +60,15 @@ async function gateAttempt(req: AdminRequest, deps: AdminLoginDeps): Promise<Att
   }
 }
 
+async function finishAttempt(gate: AttemptGate, deps: AdminLoginDeps): Promise<void> {
+  if (gate.attemptId === null) return;
+  try {
+    await (deps.rest ?? serviceRoleRest)("rpc/admin_login_succeeded", { method: "POST", body: { p_attempt_id: gate.attemptId } });
+  } catch {
+    // only means this successful attempt still counts toward the limit
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function readBody(body: unknown): { username?: unknown; password?: unknown } {
@@ -76,6 +89,10 @@ function readBody(body: unknown): { username?: unknown; password?: unknown } {
  * (10 per IP, 50 overall, per 15 minutes; 429 past it), a fixed delay on every
  * failure, and on success an HttpOnly + SameSite=Strict (+ Secure off
  * localhost) session cookie scoped to /api/admin, valid for 8 hours.
+ *
+ * With ADMIN_EMAILS set there is no username or password here: the caller sends
+ * their own Edamame session as `Authorization: Bearer`, and it must belong to a
+ * confirmed address on the list and have passed two-step sign-in (aal2).
  */
 export function createAdminLoginHandler(deps: AdminLoginDeps = {}) {
   const delay = deps.delay ?? sleep;
@@ -95,18 +112,29 @@ export function createAdminLoginHandler(deps: AdminLoginDeps = {}) {
       return res.status(429).json({ error: "Too many sign-in attempts. Try again in 15 minutes." });
     }
 
+    if (config.emails) {
+      const user = await (deps.verifyUser ?? verifySupabaseUser)(req.headers);
+      const email = user?.email?.toLowerCase();
+      if (!user || !email || !user.emailConfirmed || !config.emails.includes(email)) {
+        await delay(FAILED_LOGIN_DELAY_MS);
+        return res.status(user ? 403 : 401).json({ error: user ? "This account can't open the admin console." : "Sign in to your Edamame account first." });
+      }
+      if (user.aal !== "aal2") {
+        return res.status(403).json({ error: "Turn on two-step sign-in for your account first, in Settings → Account.", code: "mfa_required" });
+      }
+      await finishAttempt(gate, deps);
+      await auditAdmin({ admin_email: email, action: "login" }, deps);
+      const now = deps.now ? deps.now() : Date.now();
+      res.setHeader("Set-Cookie", sessionCookie(signSession(config, now, email), req));
+      return res.status(200).json({ ok: true });
+    }
+
     const { username, password } = readBody(req.body);
     if (!credentialsMatch(config, username, password)) {
       await delay(FAILED_LOGIN_DELAY_MS);
       return res.status(401).json({ error: "Wrong username or password" });
     }
-    if (gate.attemptId !== null) {
-      try {
-        await (deps.rest ?? serviceRoleRest)("rpc/admin_login_succeeded", { method: "POST", body: { p_attempt_id: gate.attemptId } });
-      } catch {
-        // only means this successful attempt still counts toward the limit
-      }
-    }
+    await finishAttempt(gate, deps);
     const now = deps.now ? deps.now() : Date.now();
     res.setHeader("Set-Cookie", sessionCookie(signSession(config, now), req));
     return res.status(200).json({ ok: true });

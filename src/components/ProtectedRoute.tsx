@@ -1,5 +1,6 @@
 import React from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { MfaGate } from '@/components/MfaGate';
 import { useAuth } from '@/contexts/AuthContext';
 
 export const ProtectedRoute: React.FC = () => {
@@ -18,5 +19,5 @@ export const ProtectedRoute: React.FC = () => {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
-  return <Outlet />;
+  return <MfaGate><Outlet /></MfaGate>;
 };

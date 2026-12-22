@@ -121,18 +121,29 @@ describe('accountContext', () => {
       new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM }]), { status: 200 }));
     expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
     expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: FIRM, trackingOptOut: false });
-    expect(rest).toHaveBeenCalledTimes(1);
+    // The profile, then whether they're an active member of that firm.
+    expect(rest).toHaveBeenCalledTimes(2);
+    expect(rest.mock.calls[1][0]).toContain(`firm_members?firm_id=eq.${FIRM}&user_id=eq.${USER}&status=eq.active`);
+  });
+
+  it("doesn't count usage toward a firm they aren't an active member of", async () => {
+    const rest = vi.fn<RestFn>()
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM }]), { status: 200 }))
+      .mockResolvedValueOnce(new Response('[]', { status: 200 }));
+    expect(await accountContext(USER, { rest })).toEqual({ storageMode: 'cloud', firmId: null, trackingOptOut: false });
   });
 
   it('fresh skips the cache, so an opt-out applies straight away', async () => {
     const rest = vi.fn<RestFn>()
       .mockResolvedValueOnce(new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM }]), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM, usage_tracking_opt_out: true }]), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ user_id: USER }]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ storage_mode: 'cloud', current_firm_id: FIRM, usage_tracking_opt_out: true }]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ user_id: USER }]), { status: 200 }));
     expect((await accountContext(USER, { rest })).trackingOptOut).toBe(false);
     expect((await accountContext(USER, { rest }, { fresh: true })).trackingOptOut).toBe(true);
     // ...and refreshes the cache for everyone else.
     expect((await accountContext(USER, { rest })).trackingOptOut).toBe(true);
-    expect(rest).toHaveBeenCalledTimes(2);
+    expect(rest).toHaveBeenCalledTimes(4);
   });
 
   it('defaults to local with no firm when there is no profile row', async () => {
