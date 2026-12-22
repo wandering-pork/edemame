@@ -4,6 +4,10 @@ import { aiFailure, generate, isAiConfigured } from "./_lib/ai";
 import { beginAiTurn, sendAiTurnRefusal } from "./_lib/aiLimits";
 import { PASSPORT_SCAN_PROMPT, passportFields } from "./_lib/passportPrompt";
 
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+/** About 7 MB of image once decoded. */
+const MAX_IMAGE_BASE64 = 9_500_000;
+
 interface VercelRequest extends IncomingMessage {
   method: string;
   body: any;
@@ -27,10 +31,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: "You must be signed in to scan a passport" });
   }
 
-  const { imageBase64, mimeType } = req.body;
+  const { imageBase64, mimeType } = req.body || {};
 
   if (!imageBase64 || !mimeType) {
     return res.status(400).json({ error: "Missing image data" });
+  }
+
+  if (typeof imageBase64 !== "string" || !IMAGE_TYPES.includes(mimeType)) {
+    return res.status(400).json({ error: "Upload the passport as a JPG, PNG or WebP image." });
+  }
+  if (imageBase64.length > MAX_IMAGE_BASE64) {
+    return res.status(413).json({ error: "That image is too large. Use one under 7 MB." });
   }
 
   if (!isAiConfigured("passport_scan")) {

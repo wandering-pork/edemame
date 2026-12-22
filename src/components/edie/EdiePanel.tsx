@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles, Plus, Send, Square, Github, Check, X, ChevronDown } from 'lucide-react';
 import { BrandImage } from '../BrandImage';
 import { shortcutLabel } from '../../lib/shortcutLabel';
+import { isTrustedEdieLink } from '../../lib/edieLinks';
 import { EDIE_MAX_MESSAGE_CHARS, EDIE_MESSAGE_TOO_LONG } from '../../lib/ediePage';
 import { format } from 'date-fns';
 import type { FocusChatMessage, FocusConversation } from '../../types';
@@ -68,6 +69,11 @@ function renderInline(s: string): React.ReactNode[] {
     if (m.index > lastIndex) {
       nodes.push(<React.Fragment key={key++}>{stripInline(s.slice(lastIndex, m.index))}</React.Fragment>);
     }
+    lastIndex = m.index + m[0].length;
+    if (!isTrustedEdieLink(m[2])) {
+      nodes.push(<React.Fragment key={key++}>{`${stripInline(m[1])} (${m[2]})`}</React.Fragment>);
+      continue;
+    }
     nodes.push(
       <a
         key={key++}
@@ -79,7 +85,6 @@ function renderInline(s: string): React.ReactNode[] {
         {m[1]}
       </a>
     );
-    lastIndex = m.index + m[0].length;
   }
   if (lastIndex < s.length) {
     nodes.push(<React.Fragment key={key++}>{stripInline(s.slice(lastIndex))}</React.Fragment>);

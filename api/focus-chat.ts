@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "http";
 import { getManualForPage, isEdiePage } from "./_lib/userManual";
 import { prepareHistory, validateCaseContext } from "./_lib/edieInput";
 import { searchGithubIssues } from "./_lib/github";
+import { signIssueDraft } from "./_lib/issueDraft";
 import { verifySupabaseUser } from "./_lib/auth";
 import {
   AI_BUSY_MESSAGE, AiStreamTimeout, aiDeadline, aiFailure, isAiConfigured, stream,
@@ -316,7 +317,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Started now so the write overlaps the last events; awaited before res.end().
     const logged = edieTurn.finish(true, outcomeOverride);
     if (draft) {
-      send({ type: "issue-draft", draft });
+      send({ type: "issue-draft", draft: signIssueDraft(auth.userId, draft) });
     } else if (!sentText) {
       sendText(draftRefused
         ? "I couldn't check for an existing GitHub issue, so I haven't drafted one. Please try again."

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
-import { validateNewPassword } from '@/lib/passwordValidation';
+import { PASSWORD_HINT, validateNewPassword } from '@/lib/passwordValidation';
 import { mapAuthError } from '@/lib/authErrors';
 
 interface AccountSetupFormProps {
@@ -93,10 +93,12 @@ export const AccountSetupForm: React.FC<AccountSetupFormProps> = ({
             id="asf-pw"
             type="password"
             autoComplete="new-password"
+            aria-describedby="asf-pw-hint"
             value={password}
             onChange={e => setPassword(e.target.value)}
             className="focus-ring w-full px-4 py-3 rounded-xl border border-ink/15 dark:border-plate-ink/20 bg-paper-2 dark:bg-plate-card text-ink dark:text-plate-ink outline-none transition-all"
           />
+          <p id="asf-pw-hint" className="mt-1.5 text-xs text-ink-soft dark:text-plate-ink-soft">{PASSWORD_HINT}</p>
         </div>
         <div>
           <label htmlFor="asf-pw2" className="block text-sm font-semibold text-ink-soft dark:text-plate-ink-soft mb-2">

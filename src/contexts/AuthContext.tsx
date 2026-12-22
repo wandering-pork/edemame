@@ -18,7 +18,8 @@ interface AuthContextValue {
     extraMetadata?: Record<string, unknown>
   ) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
-  signOut: () => Promise<void>;
+  /** Ends this device's session, or every session with `everywhere`. */
+  signOut: (options?: { everywhere?: boolean }) => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string, extraMetadata?: Record<string, unknown>) => Promise<{ error: string | null }>;
 }
@@ -173,14 +174,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { error: error ? mapAuthError(error.message, 'sign-in') : null };
   };
 
-  const signOut = async () => {
+  const signOut: AuthContextValue['signOut'] = async (options) => {
     if (DEV_OFFLINE_AUTH) {
       localStorage.removeItem(DEV_OFFLINE_USER_KEY);
       setSession(null);
       setUser(null);
       return;
     }
-    await supabase.auth.signOut();
+    // Supabase's own default is every device.
+    const { error } = await supabase.auth.signOut({ scope: options?.everywhere ? 'global' : 'local' });
+    if (error && options?.everywhere) throw error;
   };
 
   const resetPassword: AuthContextValue['resetPassword'] = async (email) => {

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { createGithubIssue } from "./_lib/github";
 import { verifySupabaseUser } from "./_lib/auth";
-import { scrubPii } from "./_lib/pii";
+import { prepareIssue, verifyIssueDraft } from "./_lib/issueDraft";
 import { MAX_ISSUES_PER_DAY, countIssuesFiledInLast24h, recordIssueFiling } from "./_lib/agentIssueRateLimit";
 
 interface VercelRequest extends IncomingMessage {
@@ -47,7 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: "You must be signed in to file a GitHub issue" });
   }
 
-  const { title, body } = req.body || {};
+  const { title, body, expiresAt, signature } = req.body || {};
 
   if (!title || typeof title !== "string" || !body || typeof body !== "string") {
     return res.status(400).json({ error: "Missing title or body" });
@@ -55,6 +55,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!process.env.GITHUB_ISSUES_TOKEN) {
     return res.status(500).json({ error: "GitHub integration is not configured on the server" });
+  }
+
+  // Only text Edie drafted for this person, unchanged, in the last 24 hours (api/_lib/issueDraft.ts).
+  if (!verifyIssueDraft(auth.userId, { title, body, expiresAt, signature })) {
+    return res.status(400).json({ error: "This draft has expired. Ask Edie to draft it again." });
   }
 
   try {
@@ -76,15 +81,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // wandering-pork/edemame repo — on top of the prompt instruction in
     // api/focus-chat.ts asking the model not to include client-identifying
     // details in the first place.
-    const scrubbedTitle = scrubPii(title);
-    const scrubbedBody = scrubPii(body);
-    if (scrubbedTitle.redactionCount > 0 || scrubbedBody.redactionCount > 0) {
-      console.warn(
-        `Redacted ${scrubbedTitle.redactionCount + scrubbedBody.redactionCount} likely-PII match(es) from a drafted issue before filing (user ${auth.userId})`
-      );
+    // The draft was already cleaned before it was signed and shown; this is a second pass.
+    const clean = prepareIssue({ title, body });
+    if (clean.redactions > 0) {
+      console.warn(`Redacted ${clean.redactions} likely-PII match(es) from a drafted issue before filing (user ${auth.userId})`);
     }
 
-    const issue = await createGithubIssue(scrubbedTitle.text, scrubbedBody.text);
+    const issue = await createGithubIssue(clean.title, clean.body);
 
     try {
       await recordIssueFiling(auth.userId, auth.accessToken);

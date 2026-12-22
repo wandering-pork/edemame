@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { validateNewPassword } from '@/lib/passwordValidation';
+import { MIN_PASSWORD_LENGTH, PASSWORD_HINT, validateNewPassword } from '@/lib/passwordValidation';
 
 /**
  * Edamame landing page — take four, "edamame-folio".
@@ -1957,7 +1957,7 @@ export default function LandingPage() {
                             type={showPassword ? 'text' : 'password'}
                             required
                             autoComplete="new-password"
-                            minLength={6}
+                            minLength={MIN_PASSWORD_LENGTH}
                             aria-describedby="fl-pw-hint"
                             value={upPassword}
                             onChange={(e) => setUpPassword(e.target.value)}
@@ -1970,7 +1970,7 @@ export default function LandingPage() {
                             {showPassword ? 'Hide' : 'Show'}
                           </button>
                         </span>
-                        <span id="fl-pw-hint" className="fl-field__hint">At least 6 characters.</span>
+                        <span id="fl-pw-hint" className="fl-field__hint">{PASSWORD_HINT}</span>
                       </div>
 
                       <div className="fl-field">

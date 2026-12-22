@@ -29,6 +29,20 @@ export interface VerifiedUser {
   email: string | null;
   /** `user_metadata.full_name`, falling back to email — used as the inviter's display name (api/invite-member.ts's `inviter_name` invite data, Step 1 · 1G.4). */
   fullName: string | null;
+  /** Whether Supabase has confirmed the address belongs to them. */
+  emailConfirmed?: boolean;
+  /** 'aal2' once a two-step sign-in code was entered in this session. */
+  aal?: string | null;
+}
+
+/** The session's assurance level. Only call it on a token Supabase Auth has already accepted: this reads the claim, it doesn't check the signature. */
+function tokenAal(token: string): string | null {
+  try {
+    const aal = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"))?.aal;
+    return typeof aal === "string" ? aal : null;
+  } catch {
+    return null;
+  }
 }
 
 function extractBearerToken(headers: Record<string, string | string[] | undefined>): string | null {
@@ -66,11 +80,17 @@ export async function verifySupabaseUser(headers: Record<string, string | string
     const data = await res.json();
     if (!data?.id || typeof data.id !== "string") return null;
 
+    // Two-step sign-in: someone who has an authenticator app must have used it in this session. The
+    // database enforces the same rule (mfa_satisfied(), 20261224000000_two_step_sign_in.sql).
+    const aal = tokenAal(token);
+    const hasFactor = Array.isArray(data.factors) && data.factors.some((f: { status?: string }) => f?.status === "verified");
+    if (hasFactor && aal !== "aal2") return null;
+
     const email = typeof data.email === "string" ? data.email : null;
     const metaFullName = typeof data.user_metadata?.full_name === "string" ? data.user_metadata.full_name.trim() : "";
     const fullName = metaFullName || email;
 
-    return { userId: data.id, accessToken: token, email, fullName };
+    return { userId: data.id, accessToken: token, email, fullName, emailConfirmed: !!data.email_confirmed_at, aal };
   } catch (error) {
     console.error("Supabase auth verification failed:", error);
     return null;

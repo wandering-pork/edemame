@@ -103,12 +103,26 @@ export async function sendAuthInviteEmail(email: string, redirectTo: string, dat
   throw new Error(`Failed to send invite email: ${res.status} ${text}`);
 }
 
-export function requestOrigin(headers: Record<string, string | string[] | undefined>): string {
-  const rawOrigin = headers['origin'];
-  const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
-  if (origin) return origin;
-  const rawHost = headers['x-forwarded-host'] || headers['host'];
-  const host = Array.isArray(rawHost) ? rawHost[0] : rawHost;
-  const proto = (Array.isArray(headers['x-forwarded-proto']) ? headers['x-forwarded-proto']![0] : headers['x-forwarded-proto']) || 'https';
-  return host ? `${proto}://${host}` : 'https://edemame.vercel.app';
+const PRODUCTION_ORIGIN = 'https://edemame.vercel.app';
+
+/**
+ * Where invite links point. The request's Origin header is only believed when it's one of our own
+ * addresses (production, APP_URL, or the hosts Vercel says this deployment has), so a forged header
+ * can't put someone else's site in an invite email. Localhost is fine off Vercel.
+ */
+export function requestOrigin(
+  headers: Record<string, string | string[] | undefined>,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const appUrl = env.APP_URL?.replace(/\/+$/, '');
+  const own = new Set([PRODUCTION_ORIGIN]);
+  if (appUrl) own.add(appUrl);
+  for (const host of [env.VERCEL_URL, env.VERCEL_BRANCH_URL, env.VERCEL_PROJECT_PRODUCTION_URL]) {
+    if (host) own.add(`https://${host}`);
+  }
+  const raw = headers['origin'];
+  const origin = Array.isArray(raw) ? raw[0] : raw;
+  if (origin && own.has(origin)) return origin;
+  if (origin && !env.VERCEL_ENV && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return appUrl || PRODUCTION_ORIGIN;
 }

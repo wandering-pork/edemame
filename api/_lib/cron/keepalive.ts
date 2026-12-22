@@ -17,9 +17,8 @@ export interface KeepaliveDeps {
  * Auth follows Vercel's documented cron pattern (CRON_SECRET env var checked
  * against the Authorization header) rather than the undocumented
  * `x-vercel-cron` header, which isn't reliably present on cron-triggered
- * requests and was silently 401-ing every real invocation. With CRON_SECRET
- * unset it lets every request through (it only does a harmless anon read);
- * compare usageSnapshot.ts, which fails closed. Uses a plain REST call (not
+ * requests and was silently 401-ing every real invocation. Fails closed when
+ * CRON_SECRET is unset, like usageSnapshot.ts. Uses a plain REST call (not
  * the supabase-js SDK) since api/ has no npm deps of its own — see
  * generate-tasks.ts / scan-passport-gemini.ts for the same pattern.
  */
@@ -30,7 +29,7 @@ export function createKeepaliveHandler(deps: KeepaliveDeps = {}) {
   return async function handler(req: CronRequest, res: CronResponse) {
     const env = getEnv();
     const cronSecret = env.CRON_SECRET;
-    if (cronSecret && req.headers["authorization"] !== `Bearer ${cronSecret}`) {
+    if (!cronSecret || req.headers["authorization"] !== `Bearer ${cronSecret}`) {
       return res.status(401).json({ error: "Unauthorized" });
     }
 

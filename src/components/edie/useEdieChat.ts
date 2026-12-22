@@ -2,7 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useAuth } from '../../contexts/AuthContext';
-import type { FocusChatMessage, FocusConversation } from '../../types';
+import type { FocusChatMessage, FocusConversation, FocusIssueDraft } from '../../types';
 import { readAiNotice } from '../../lib/aiErrors';
 import {
   EDIE_MAX_HISTORY_MESSAGES, EDIE_MAX_MESSAGE_CHARS, type EdieCaseContext, type EdiePage, type EdieSkillId,
@@ -57,6 +57,11 @@ export interface EdieChat {
 
 /** How long the "Edie is switched off" notice replaces the chat box before it's offered again. */
 export const UNAVAILABLE_NOTICE_MS = 2 * 60 * 1000;
+
+/** Keeps only the fields the server sends, so nothing else in the event is stored with the chat. */
+function pickDraft(d: FocusIssueDraft): FocusIssueDraft {
+  return { title: d.title, body: d.body, signature: d.signature, expiresAt: d.expiresAt };
+}
 
 /**
  * Edie's chat: conversations, sending to `/api/focus-chat`, and the agentic
@@ -174,7 +179,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
     const assistantId = uuidv4();
     const assistantCreatedAt = new Date().toISOString();
     let replyText = '';
-    let issueDraft: { title: string; body: string } | null = null;
+    let issueDraft: FocusIssueDraft | null = null;
     let streamError: string | null = null;
 
     const buildAssistantMsg = (): FocusChatMessage =>
@@ -259,13 +264,13 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
         if (event?.type === 'text' && typeof event.delta === 'string') {
           replyText += event.delta;
         } else if (event?.type === 'issue-draft' && event.draft) {
-          issueDraft = { title: event.draft.title, body: event.draft.body };
+          issueDraft = pickDraft(event.draft);
         } else if (event?.type === 'error') {
           streamError = typeof event.error === 'string' && event.error ? event.error : 'Something went wrong.';
         }
         // Legacy one-shot reply ({ kind, reply | draft }), in case an older server answers.
         else if (event?.kind === 'issue-draft' && event.draft) {
-          issueDraft = { title: event.draft.title, body: event.draft.body };
+          issueDraft = pickDraft(event.draft);
         } else if (event?.kind === 'text' && typeof event.reply === 'string') {
           replyText = event.reply;
         }
@@ -352,7 +357,7 @@ export function useEdieChat({ scopeKey, caseId, load, save, getCaseContext, page
       const response = await fetch('/api/file-github-issue', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ title: message.issueDraft.title, body: message.issueDraft.body, issuesFiledInSession }),
+        body: JSON.stringify({ ...message.issueDraft, issuesFiledInSession }),
       });
       const data = await response.json();
       if (!response.ok) {

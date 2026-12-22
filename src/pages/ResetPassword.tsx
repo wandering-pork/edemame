@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, KeyRound, XCircle } from 'lucide-react';
 import { LogoBrand } from '@/components/LogoBrand';
 import { useAuth } from '@/contexts/AuthContext';
-import { validateNewPassword } from '@/lib/passwordValidation';
+import { MfaChallenge } from '@/components/MfaChallenge';
+import { needsCode } from '@/lib/mfa';
+import { PASSWORD_HINT, validateNewPassword } from '@/lib/passwordValidation';
 
-type Status = 'checking' | 'ready' | 'expired' | 'done';
+type Status = 'checking' | 'code' | 'ready' | 'expired' | 'done';
 
 /**
  * `/reset-password` — reached from the "Send reset link" email
@@ -22,9 +24,10 @@ type Status = 'checking' | 'ready' | 'expired' | 'done';
  * redirect the recovery session away before this form renders.
  */
 export const ResetPassword: React.FC = () => {
-  const { session, loading, updatePassword } = useAuth();
+  const { session, loading, updatePassword, signOut } = useAuth();
   const navigate = useNavigate();
 
+  const token = session?.access_token;
   const [status, setStatus] = useState<Status>('checking');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -33,8 +36,20 @@ export const ResetPassword: React.FC = () => {
 
   useEffect(() => {
     if (loading) return;
-    setStatus((prev) => (prev === 'done' ? prev : session ? 'ready' : 'expired'));
-  }, [loading, session]);
+    if (!token) {
+      setStatus((prev) => (prev === 'done' ? prev : 'expired'));
+      return;
+    }
+    // With two-step sign-in on, Supabase only changes the password after a code: the reset email
+    // alone isn't enough. Checked once; a renewed token doesn't restart the page.
+    let current = true;
+    needsCode(token)
+      .catch(() => false)
+      .then((needed) => {
+        if (current) setStatus((prev) => (prev === 'checking' || prev === 'expired' ? (needed ? 'code' : 'ready') : prev));
+      });
+    return () => { current = false; };
+  }, [loading, token]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,6 +89,10 @@ export const ResetPassword: React.FC = () => {
             <div className="w-8 h-8 border-2 border-edamame-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
             <p className="text-ink-soft dark:text-plate-ink-soft text-sm">Checking your link...</p>
           </div>
+        )}
+
+        {status === 'code' && (
+          <MfaChallenge onVerified={() => setStatus('ready')} onCancel={() => void signOut().then(() => navigate('/login', { replace: true }))} cancelLabel="Cancel" />
         )}
 
         {status === 'expired' && (
@@ -119,10 +138,12 @@ export const ResetPassword: React.FC = () => {
                   type="password"
                   autoFocus
                   autoComplete="new-password"
+                  aria-describedby="reset-pw-hint"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="focus-ring w-full px-4 py-3 rounded-xl border border-ink/15 dark:border-plate-ink/20 bg-paper-2 dark:bg-plate-card text-ink dark:text-plate-ink outline-none transition-all"
                 />
+                <p id="reset-pw-hint" className="mt-1.5 text-xs text-ink-soft dark:text-plate-ink-soft">{PASSWORD_HINT}</p>
               </div>
               <div>
                 <label htmlFor="reset-pw-confirm" className="block text-sm font-semibold text-ink-soft dark:text-plate-ink-soft mb-2">

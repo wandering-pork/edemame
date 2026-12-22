@@ -342,9 +342,22 @@ export async function accountContext(
     const rows = (await res.json()) as Array<{ storage_mode?: string; current_firm_id?: string | null; usage_tracking_opt_out?: boolean | null }>;
     const profile = Array.isArray(rows) ? rows[0] : undefined;
     const storageMode: StorageMode = profile?.storage_mode === 'cloud' ? 'cloud' : 'local';
+    // current_firm_id is a preference the user can set to any firm, so usage only counts toward a
+    // firm they're an active member of.
+    let firmId = storageMode === 'cloud' ? profile?.current_firm_id ?? null : null;
+    if (firmId) {
+      const member = await rest(
+        `firm_members?firm_id=eq.${encodeURIComponent(firmId)}&user_id=eq.${encodeURIComponent(userId)}&status=eq.active&select=user_id&limit=1`,
+      );
+      if (!member.ok) {
+        console.error('ledger: membership lookup failed:', member.status);
+        return { ...DEFAULT_ACCOUNT_CONTEXT };
+      }
+      if (((await member.json()) as unknown[]).length === 0) firmId = null;
+    }
     const value: AccountContext = {
       storageMode,
-      firmId: storageMode === 'cloud' ? profile?.current_firm_id ?? null : null,
+      firmId,
       trackingOptOut: profile?.usage_tracking_opt_out === true,
     };
     contextCache.set(userId, { value, expires: now + CONTEXT_TTL_MS });
