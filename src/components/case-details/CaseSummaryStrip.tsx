@@ -80,7 +80,7 @@ export const CaseSummaryStrip: React.FC<CaseSummaryStripProps> = ({
           <span className="inline-flex items-center gap-1.5 text-[12.5px] font-bold">
             <span className={`w-1.5 h-1.5 rounded-full ${stageMeta.dot}`} />
             {stage === 'closed' ? CASE_STAGE_LABELS.closed : stageLabel}
-            {stage === 'closed' && outcome && <span className="opacity-70">· {OUTCOME_LABELS[outcome]}</span>}
+            {(stage === 'closed' || (stage === 'decision' && outcome === 'refused')) && outcome && <span className="opacity-70">· {OUTCOME_LABELS[outcome]}</span>}
           </span>
         </div>
 

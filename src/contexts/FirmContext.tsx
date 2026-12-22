@@ -162,7 +162,7 @@ export function FirmProvider({ children }: { children: React.ReactNode }) {
       }
 
       const [{ data: firmRow, error: firmErr }, { data: dirRows, error: dirErr }, { data: formerRows, error: formerErr }] = await Promise.all([
-        supabase.from('firms').select('id, name').eq('id', resolution.firmId).maybeSingle(),
+        supabase.from('firms').select('id, name, member_case_access').eq('id', resolution.firmId).maybeSingle(),
         supabase.rpc('firm_member_directory', { f: resolution.firmId }),
         supabase.from('firm_former_members').select('user_id, full_name, email, removed_at').eq('firm_id', resolution.firmId),
       ]);
@@ -173,8 +173,9 @@ export function FirmProvider({ children }: { children: React.ReactNode }) {
       // Keep the same object when nothing changed, so effects keyed on `firm` don't re-run.
       setFirm(prev => {
         if (!firmRow) return null;
-        if (prev && prev.id === firmRow.id && prev.name === firmRow.name) return prev;
-        return { id: firmRow.id, name: firmRow.name };
+        const memberCaseAccess = firmRow.member_case_access === 'own' ? 'own' : 'all';
+        if (prev && prev.id === firmRow.id && prev.name === firmRow.name && prev.memberCaseAccess === memberCaseAccess) return prev;
+        return { id: firmRow.id, name: firmRow.name, memberCaseAccess };
       });
       setMembers((dirRows ?? []).map(rowFromRpc));
       setFormerMembers((formerRows ?? []).map((r: any) => ({

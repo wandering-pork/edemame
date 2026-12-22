@@ -96,7 +96,7 @@ export interface CaseAssignmentEvent {
 
 export interface ActivityEvent {
   id: string;
-  type: 'case_created' | 'case_assigned' | 'case_updated' | 'case_stage_changed' | 'task_completed' | 'task_assigned' | 'task_status_changed' | 'member_added' | 'deadline_added' | 'deadline_resolved' | 'tasks_planned' | 'stage_completed';
+  type: 'case_created' | 'case_assigned' | 'case_updated' | 'case_stage_changed' | 'task_completed' | 'task_assigned' | 'task_status_changed' | 'member_added' | 'deadline_added' | 'deadline_resolved' | 'tasks_planned' | 'stage_completed' | 'info_requested' | 'info_reply_sent' | 'visa_granted' | 'visa_refused' | 'rule_update_applied';
   actorId?: string; // TeamMember id responsible
   subjectId?: string; // caseId / taskId / memberId
   summary: string;
@@ -139,9 +139,13 @@ export type FirmAvailability = 'available' | 'busy' | 'offline';
 /** Display-only — who you are, never used for permissions. Shown on the Team page and in pickers. */
 export type FirmJobTitle = 'registered_migration_agent' | 'lawyer' | 'paralegal' | 'case_officer' | 'office_staff' | 'other';
 
+/** Which cases a firm's Members can open. Owners and Admins always see all. Enforced by row-level security (supabase/migrations/20261223000000_case_access.sql); `lib/caseAccess.ts` mirrors the rule for the UI. */
+export type MemberCaseAccess = 'all' | 'own';
+
 export interface Firm {
   id: string;
   name: string;
+  memberCaseAccess: MemberCaseAccess;
 }
 
 /** One row of `firm_member_directory(firmId)` — name/email come from `auth.users`, which the client can't read directly. */
@@ -190,7 +194,8 @@ export type DeadlineKind =
   | 'visa_expiry' | 'passport_expiry'
   | 's56_response' | 's57_response'
   | 'nomination_validity' | 'invitation_window'
-  | 'other';
+  | 'other'
+  | 'review_application'; // last day to apply for review of a refusal
 
 export type StepAnchor =
   | { type: 'case_start' }
@@ -300,6 +305,101 @@ export interface Deadline {
   resolvedAt?: string;
   notes?: string;
   createdAt: string; // ISO
+  userId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// After lodgement
+// ---------------------------------------------------------------------------
+
+/** One thing the Department asked for. */
+export interface InfoRequestItem {
+  id: string;
+  label: string;
+  received: boolean;
+}
+
+/**
+ * A letter from the Department asking for more information (s56) or for
+ * comment on adverse information (s57). Its reply date also exists as a
+ * `Deadline` (`deadlineId`), which is the copy to trust if someone edits it
+ * on the Tasks tab — see `lib/afterLodgement.ts`'s `requestDueOn()`.
+ */
+export interface InfoRequest {
+  id: string;
+  caseId: string;
+  kind: 's56_response' | 's57_response';
+  receivedOn: string; // YYYY-MM-DD
+  dueOn: string; // YYYY-MM-DD
+  deadlineId?: string;
+  items: InfoRequestItem[];
+  /** YYYY-MM-DD — unset while the reply is outstanding. */
+  replySentOn?: string;
+  createdAt: string; // ISO
+  userId?: string;
+}
+
+/** A visa a client holds: recorded when a case is granted, or added by hand. */
+export interface VisaGrant {
+  id: string;
+  clientId: string;
+  /** The case it was granted on; unset when added by hand. */
+  caseId?: string;
+  visaSubclass: string;
+  grantedOn?: string; // YYYY-MM-DD
+  /** YYYY-MM-DD — unset for a visa with no end date. */
+  expiresOn?: string;
+  /** Condition codes, e.g. "8105". */
+  conditions: string[];
+  notes?: string;
+  createdAt: string; // ISO
+  userId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Rule updates
+// ---------------------------------------------------------------------------
+
+export type RuleChangeKind = 'fee' | 'threshold' | 'occupation_list' | 'evidence' | 'process' | 'form' | 'other';
+export type RuleAppliesTo = 'new_applications' | 'lodged_too' | 'unknown';
+
+/** A published immigration rule change. Entered and published by Edamame in the admin console; read-only here. */
+export interface RuleChange {
+  id: string;
+  title: string;
+  summary: string;
+  kind: RuleChangeKind;
+  /** Empty when it isn't about particular visas. */
+  subclasses: string[];
+  jurisdiction: 'AU' | 'NZ';
+  effectiveOn?: string; // YYYY-MM-DD
+  appliesTo: RuleAppliesTo;
+  sourceName: string;
+  sourceUrl: string;
+  quote: string;
+  /** The task to offer for affected cases; unset for information only. */
+  taskTitle?: string;
+  taskDescription?: string;
+  status: 'published' | 'withdrawn';
+  publishedAt: string; // ISO
+}
+
+/** The firm's answer to a rule change that needs no task. */
+export interface RuleDecision {
+  id: string;
+  ruleChangeId: string;
+  status: 'dismissed' | 'noted';
+  decidedAt: string; // ISO
+  userId?: string;
+}
+
+/** One case a rule change's task was added to. */
+export interface RuleApplication {
+  id: string;
+  ruleChangeId: string;
+  caseId: string;
+  taskId: string;
+  appliedAt: string; // ISO
   userId?: string;
 }
 

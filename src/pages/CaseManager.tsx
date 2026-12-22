@@ -5,6 +5,7 @@ import { Search, Plus, FileText, ChevronRight, UserPlus, AlertTriangle, Users, M
 import { v4 as uuidv4 } from 'uuid';
 import { format } from 'date-fns';
 import { NewCase } from './NewCase';
+import { LimitedAccessNote } from '../components/LimitedAccessNote';
 import { isTaskClosed } from '../lib/taskStatus';
 import { CASE_STAGE_GROUP_LABELS, OUTCOME_LABELS, caseStageGroup, CaseStageGroup } from '../lib/caseStage';
 import { displayCaseNumber } from '../lib/caseNumber';
@@ -144,6 +145,8 @@ export const CaseManager: React.FC<CaseManagerProps> = ({
   const repos = useRepositories();
   const [showIntake, setShowIntake] = useState(false);
   const [suggestedTemplateKeyword, setSuggestedTemplateKeyword] = useState<string | null>(null);
+  // Clients > Visa expiries > Open next case: the client to start the new case with.
+  const [intakeClientId, setIntakeClientId] = useState<string | undefined>();
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('all');
   const [visaFilter, setVisaFilter] = useState<{ subclass: string; substream: string }>({ subclass: '', substream: '' });
@@ -194,8 +197,9 @@ export const CaseManager: React.FC<CaseManagerProps> = ({
   // Auto-open intake form with suggested template if coming from VisaAdvisor
   useEffect(() => {
     const state = location.state as any;
-    if (state?.suggestedTemplateKeyword) {
-      setSuggestedTemplateKeyword(state.suggestedTemplateKeyword);
+    if (state?.suggestedTemplateKeyword || state?.newCaseClientId) {
+      setSuggestedTemplateKeyword(state.suggestedTemplateKeyword ?? null);
+      setIntakeClientId(state.newCaseClientId);
       setShowIntake(true);
       // Clear the state so we don't keep opening the form
       window.history.replaceState({}, document.title);
@@ -331,14 +335,17 @@ export const CaseManager: React.FC<CaseManagerProps> = ({
         templates={templates}
         clients={clients}
         suggestedTemplateKeyword={suggestedTemplateKeyword}
+        initialClientId={intakeClientId}
         onTasksConfirmed={(newTasks, newCase) => {
           onTasksConfirmed(newTasks, newCase);
           setShowIntake(false);
           setSuggestedTemplateKeyword(null);
+          setIntakeClientId(undefined);
         }}
         onChangeView={() => {
           setShowIntake(false);
           setSuggestedTemplateKeyword(null);
+          setIntakeClientId(undefined);
         }}
       />
     );
@@ -356,6 +363,7 @@ export const CaseManager: React.FC<CaseManagerProps> = ({
             <h1 className="text-[26px] font-extrabold text-ink dark:text-plate-ink tracking-[-0.035em]">
               Case Manager
             </h1>
+            <LimitedAccessNote className="mt-1" />
           </div>
           <div className="flex items-center gap-2">
             {storageMode === 'cloud' && (

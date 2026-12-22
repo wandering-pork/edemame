@@ -8,6 +8,7 @@ import type { TypicalLength } from './scheduleFromTemplate';
  * article, so they read naturally after "of"/"since".
  */
 export const DEADLINE_KIND_LABELS: Record<DeadlineKind, string> = {
+  review_application: 'review deadline',
   visa_expiry: 'visa expiry',
   passport_expiry: 'passport expiry',
   s56_response: 's56 request received',

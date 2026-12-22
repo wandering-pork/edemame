@@ -10,6 +10,7 @@ export type EdiePage =
   | 'clients'
   | 'team'
   | 'visa-advisor'
+  | 'rule-updates'
   | 'work-plans'
   | 'configuration'
   | 'search'
@@ -47,6 +48,7 @@ export function ediePageForPath(pathname: string): EdiePage | undefined {
     case 'team':
     case 'team-members': return 'team';
     case 'visa-advisor': return 'visa-advisor';
+    case 'rule-updates': return 'rule-updates';
     case 'templates': return 'work-plans';
     case 'configuration': return 'configuration';
     case 'settings': return 'settings';

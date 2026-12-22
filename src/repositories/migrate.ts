@@ -71,6 +71,12 @@ export async function clearAll(
   const deadlines = await dest.deadlines.getAll();
   await Promise.all(deadlines.map(d => dest.deadlines.delete(d.id)));
 
+  report('existing visa and rule records');
+  for (const repo of [dest.infoRequests, dest.visaGrants, dest.ruleDecisions, dest.ruleApplications]) {
+    const rows = await repo.getAll();
+    await Promise.all(rows.map(r => repo.delete(r.id)));
+  }
+
   report('existing templates');
   const templates = await dest.templates.getAll();
   await Promise.all(templates.map(t => dest.templates.delete(t.id)));
@@ -136,6 +142,14 @@ export async function copyAllData(
   report('deadlines');
   const deadlines = await source.deadlines.getAll();
   await Promise.all(deadlines.map(d => dest.deadlines.create(d)));
+
+  report('visas and Department requests');
+  await Promise.all((await source.infoRequests.getAll()).map(r => dest.infoRequests.create(r)));
+  await Promise.all((await source.visaGrants.getAll()).map(g => dest.visaGrants.create(g)));
+
+  report('rule update records');
+  await Promise.all((await source.ruleDecisions.getAll()).map(d => dest.ruleDecisions.create(d)));
+  await Promise.all((await source.ruleApplications.getAll()).map(a => dest.ruleApplications.create(a)));
 
   const caseIds = cases.map(c => c.id);
 

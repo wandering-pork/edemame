@@ -230,7 +230,47 @@ export interface AdminAlert {
   detail: Record<string, unknown>;
 }
 
+/** A rule change as the console edits it (column names as stored). Drafts can be saved half-finished. */
+export interface AdminRuleDraft {
+  title: string;
+  summary: string;
+  kind: string;
+  subclasses: string[];
+  jurisdiction: string;
+  effective_on: string | null;
+  applies_to: string;
+  source_name: string;
+  source_url: string;
+  quote: string;
+  task_title: string | null;
+  task_description: string | null;
+}
+
+export interface AdminRule extends AdminRuleDraft {
+  id: string;
+  status: 'draft' | 'published' | 'withdrawn';
+  checked_by: string | null;
+  checked_at: string | null;
+  published_at: string | null;
+  withdrawn_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const postRules = (body: Record<string, unknown>) =>
+  request<{ data: AdminRule | null }>('rules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(r => r.data);
+
 export const adminApi = {
+  rules: () => get<AdminRule[]>('rules'),
+  /** Without an id this creates a new draft. */
+  saveRule: (rule: AdminRuleDraft, id?: string) => postRules({ action: 'save', id, rule }),
+  publishRule: (id: string, checkedBy: string) => postRules({ action: 'publish', id, checkedBy }),
+  withdrawRule: (id: string) => postRules({ action: 'withdraw', id }),
+  deleteRule: (id: string) => postRules({ action: 'delete', id }),
   me: () => request<{ signedIn: boolean }>('me'),
   login: (username: string, password: string) =>
     request<{ ok: true }>('login', {

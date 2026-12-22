@@ -33,6 +33,19 @@ with its current progress. Click a case to open it. The **Active case** in the c
 a link straight to that case; it shows a dash when all the client's cases are closed. Click **Visa Check** on a client's row to jump straight to the Visa
 Advisor pre-filled for that client, or **Edit** to update their profile.
 
+## Visa expiries
+
+The **Visa expiries** tab lists the visa each client holds now, soonest to expire first, for the
+**Next 3 months**, **Next 12 months** or **All**. Visas that have already expired stay in the list.
+
+A visa lands here when you record a case as granted. For a client who came to you with a visa, click
+**Add a visa**. Use **Edit** or **Remove** to correct one. If a client has more than one recorded,
+only the most recently granted shows.
+
+**Open next case** starts a new case with that client chosen. If they already have an open case, you
+see a link to it instead. Reminders come 6 months and 2 months before a visa expires, then in the
+last two weeks, as notifications and on the Dashboard's Needs Attention list in the last 14 days.
+
 ## Importing clients (CSV)
 
 Click **Import** to bulk-add clients from a CSV file instead of entering them one by one.

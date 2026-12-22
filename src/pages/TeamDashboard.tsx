@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { LimitedAccessNote } from '../components/LimitedAccessNote';
 import { useNavigate } from 'react-router-dom';
 import { format, formatDistanceToNow } from 'date-fns';
 import {
@@ -167,6 +168,7 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
             <p className="text-[13px] text-ink-soft dark:text-plate-ink-soft mt-1">
               Open tasks across the practice, by owner
             </p>
+            <LimitedAccessNote className="mt-1" />
           </div>
           <button
             onClick={() => navigate('/team-members')}

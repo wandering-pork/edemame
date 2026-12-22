@@ -8,6 +8,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { RepositoryProvider, useRepositories, useStorageMode } from './contexts/RepositoryContext';
 import { DocumentTypeProvider } from './contexts/DocumentTypeContext';
 import { VisaConfigProvider, useVisaConfig } from './contexts/VisaConfigContext';
+import { PracticeRecordsProvider, usePracticeRecords } from './contexts/PracticeRecordsContext';
 import { Dashboard } from './pages/Dashboard';
 import { CaseManager } from './pages/CaseManager';
 import { CaseDetails } from './pages/CaseDetails';
@@ -19,15 +20,18 @@ import { flushUsageEvents, setUsageTrackingOptOut, track, trackAppOpened, trackP
 import { pageForPath } from './lib/pageViews';
 import { PrivacyNoticeBanner } from './components/PrivacyNoticeBanner';
 import { Templates } from './pages/Templates';
+import { RuleUpdates } from './pages/RuleUpdates';
+import { NoCaseAccess } from './pages/NoCaseAccess';
 import Configuration from './pages/Configuration';
 import { Settings } from './pages/Settings';
 import { TeamDashboard } from './pages/TeamDashboard';
 import { TeamMembers } from './pages/TeamMembers';
 import Onboarding from './pages/Onboarding';
 import LandingPage from './pages/LandingPage';
-import { Task, WorkflowTemplate, Theme, Client, Case, StorageMode, Notification, TeamMember, ActivityEvent, CaseAssignmentEvent, CaseNote, UsageEvent, Deadline, DocumentChecklistItem } from './types';
+import { Task, WorkflowTemplate, Theme, Client, Case, StorageMode, Notification, TeamMember, ActivityEvent, CaseAssignmentEvent, CaseNote, UsageEvent, Deadline, DocumentChecklistItem, RuleChange } from './types';
 import { seedDefaultTemplates } from './lib/seedData';
 import { generateCaseNumber } from './lib/caseNumber';
+import { format, parseISO } from 'date-fns';
 import { toLocalISODate } from './lib/dates';
 import { isTaskClosed, TASK_STATUS_LABELS } from './lib/taskStatus';
 import { CASE_STAGE_LABELS, isCaseClosed } from './lib/caseStage';
@@ -55,11 +59,19 @@ import type { PlanChangeResult } from './lib/visaPlanChange';
 import { buildCasePhaseView } from './lib/phaseGrouping';
 import { entersLodged, syncedCaseStage } from './lib/caseStageSync';
 import { withoutClosedCaseLeftovers } from './lib/closedCaseTasks';
+import { casesStillVisible, isLimitedMember } from './lib/caseAccess';
+import { CHECK_IN_STEP_KEY, nextCheckIn } from './lib/afterLodgement';
+import { buildRuleAlerts, buildRuleTask } from './lib/ruleUpdates';
+import { withStatus } from './lib/taskStatus';
+import type { AfterLodgementActions } from './components/case-details/AfterLodgement';
 import { canApplyRefetch, createWriteTracker, trackRepositoryWrites } from './lib/writeTracker';
 
 // ---------------------------------------------------------------------------
 // Inner app — has access to repositories and router
 // ---------------------------------------------------------------------------
+
+/** 2027-01-14 as "14 Jan 2027", for activity lines. */
+const shortDate = (iso: string) => format(parseISO(iso), 'd MMM yyyy');
 
 const AppShell: React.FC = () => {
   const rawRepos = useRepositories();
@@ -72,13 +84,15 @@ const AppShell: React.FC = () => {
     cases: trackRepositoryWrites(rawRepos.cases, writeTracker),
     tasks: trackRepositoryWrites(rawRepos.tasks, writeTracker),
     deadlines: trackRepositoryWrites(rawRepos.deadlines, writeTracker),
+    clients: trackRepositoryWrites(rawRepos.clients, writeTracker),
+    activity: trackRepositoryWrites(rawRepos.activity, writeTracker),
   }), [rawRepos, writeTracker]);
   const storageMode = useStorageMode();
   const { collapsed } = useSidebar();
   const { open: edieOpen } = useEdie();
   const { user } = useAuth();
   const { profile, updateProfile } = useProfile();
-  const { firm, teamMembers: firmTeamMembers, lostAccessNotice, dismissLostAccessNotice } = useFirm();
+  const { firm, role: firmRole, teamMembers: firmTeamMembers, lostAccessNotice, dismissLostAccessNotice } = useFirm();
   // Safe: AppShell is only ever rendered inside ProtectedRoute, once a profile exists.
   const currentUserId = user!.id;
 
@@ -90,6 +104,10 @@ const AppShell: React.FC = () => {
   const trackingOptOut = profile?.usageTrackingOptOut ?? false;
   useEffect(() => { setUsageTrackingOptOut(trackingOptOut); }, [trackingOptOut]);
   useEffect(() => { trackPageView(pageForPath(location.pathname)); }, [location.pathname, trackingOptOut]);
+  // Members in a firm that limits them to their own cases (Settings > Firm). The database is what
+  // enforces it; this only shapes what the app does around it.
+  const limited = storageMode === 'cloud' && isLimitedMember(firm, firmRole);
+  const { infoRequests, visaGrants, ruleDecisions, ruleApplications, ruleChanges, loading: recordsLoading, recordsFailed, refresh: refreshRecords } = usePracticeRecords();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -257,8 +275,10 @@ const AppShell: React.FC = () => {
       // notifications is included here (Step 1 · 1G.7) so an "assigned to
       // you" notification another firm member's save triggered actually
       // shows up when this tab regains focus, not just on the next full load.
-      Promise.all([repos.cases.getAll(), repos.tasks.getAll(), repos.deadlines.getAll(), repos.notifications.getAll()])
-        .then(([cs, t, d, notifs]) => {
+      void refreshRecords();
+      // Clients and activity too: which ones a Member can see changes with their cases.
+      Promise.all([repos.cases.getAll(), repos.tasks.getAll(), repos.deadlines.getAll(), repos.notifications.getAll(), repos.clients.getAll(), repos.activity.getAll()])
+        .then(([cs, t, d, notifs, cl, act]) => {
           // Notifications are per-user and never written from here, so they're always safe.
           setNotifications(notifs);
           // A save started while we were fetching: this result may predate it, so drop it and
@@ -270,12 +290,14 @@ const AppShell: React.FC = () => {
           setCases(cs);
           setTasks(t);
           setDeadlines(d);
+          setClients(cl);
+          setActivity(act);
         })
         .catch(err => console.error('Refetch-on-focus failed:', err));
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [storageMode, repos, writeTracker]);
+  }, [storageMode, repos, writeTracker, refreshRecords]);
 
   // Dashboard's "Docs outstanding" stat needs real checklist data, but
   // there's no `repos.checklist.getAll()` (checklists are stored per case) —
@@ -364,17 +386,26 @@ const AppShell: React.FC = () => {
   // there's no background job (Step 1 · 1D). Deduplicated by buildDeadlineAlerts against
   // notifications already created, so a reload never creates the same alert twice.
   useEffect(() => {
-    if (loading) return;
+    if (loading || recordsLoading) return;
     const today = new Date();
-    const toCreate = buildDeadlineAlerts(allDeadlines(deadlines, clients), notifications, today);
+    const subclassOf = (c: Case) => c.visaSubclass ?? templates.find(t => t.id === c.templateId)?.visaSubclass;
+    const toCreate = [
+      ...buildDeadlineAlerts(allDeadlines(deadlines, clients, visaGrants.items, today), notifications, today, currentUserId),
+      // If the firm's answers didn't load, everything would look undecided: don't notify on that.
+      ...(recordsFailed ? [] : buildRuleAlerts(ruleChanges, cases, subclassOf, ruleDecisions.items, ruleApplications.items, notifications, currentUserId, today)),
+    ];
     if (toCreate.length === 0) return;
 
     (async () => {
-      const created = await Promise.all(toCreate.map(n => repos.notifications.create(n)));
-      setNotifications(prev => [...prev, ...created]);
+      try {
+        const created = await Promise.all(toCreate.map(n => repos.notifications.create(n)));
+        setNotifications(prev => [...prev.filter(n => !created.some(c => c.id === n.id)), ...created]);
+      } catch (err) {
+        console.error('Could not save reminders:', err);
+      }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deadlines, clients, loading]);
+  }, [deadlines, clients, loading, recordsLoading, visaGrants.items, ruleChanges]);
 
   // --- Rescheduling (Step 1 · 1E) ---
   // Recomputes a case's own template-generated tasks (those carrying a
@@ -403,7 +434,8 @@ const AppShell: React.FC = () => {
   // --- Deadline Actions ---
   const handleAddDeadline = useCallback(async (deadline: Deadline) => {
     await repos.deadlines.create(deadline);
-    const nextDeadlines = [...deadlines, deadline];
+    // Saving again after a half-finished attempt reuses the id, so replace rather than append.
+    const nextDeadlines = [...deadlines.filter(d => d.id !== deadline.id), deadline];
     setDeadlines(nextDeadlines);
     pushActivity({
       type: 'deadline_added',
@@ -486,7 +518,7 @@ const AppShell: React.FC = () => {
         template?.steps,
         c.visaSubclass ?? template?.visaSubclass,
       );
-      const next = syncedCaseStage(c.stage, view, casePhases);
+      const next = syncedCaseStage(c.stage, view, casePhases, c.outcome);
       if (!next) continue;
       const updated: Case = { ...c, stage: next };
       const warnOnLodge = logActivity && entersLodged(c.stage, next) && !lodgementConfirmed.current.has(c.id);
@@ -531,14 +563,20 @@ const AppShell: React.FC = () => {
       const maxOrder = sameDayTasks.length > 0 ? Math.max(...sameDayTasks.map(t => t.priorityOrder)) : 0;
       return [...prev, { ...task, priorityOrder: maxOrder + 1 }];
     });
-  }, [repos]);
+    // Given to someone on purpose, rather than defaulting to the case's owner.
+    const owner = cases.find(c => c.id === task.caseId)?.caseOwner;
+    if (task.assignedTo !== owner && shouldNotifyAssignment(undefined, task.assignedTo, currentUserId)) {
+      notifyAssignment('task', task.id);
+    }
+  }, [repos, cases, currentUserId, notifyAssignment]);
 
   // Bulk add — used by CaseDetails' "Generate plan from template" (Step 1 ·
   // 1E), which creates every step's task in one go rather than one at a time.
   const handleAddTasks = useCallback(async (newTasks: Task[]) => {
     if (newTasks.length === 0) return;
     await repos.tasks.createMany(newTasks);
-    setTasks(prev => [...prev, ...newTasks]);
+    const added = new Set(newTasks.map(t => t.id));
+    setTasks(prev => [...prev.filter(t => !added.has(t.id)), ...newTasks]);
   }, [repos]);
 
   const handleUpdateTask = useCallback(async (updatedTask: Task) => {
@@ -564,11 +602,19 @@ const AppShell: React.FC = () => {
       if (updatedTask.caseId && updatedTask.stepKey && isTaskClosed(updatedTask) && !isTaskClosed(prev)) {
         rescheduleCaseFromSnapshot(updatedTask.caseId, nextTasks, deadlines);
       }
+      const checkIn = nextCheckIn(prev, updatedTask, cases.find(c => c.id === updatedTask.caseId), toLocalISODate(), uuidv4);
+      // Not if there's one already (marked done, undone, then done again).
+      if (checkIn && !nextTasks.some(t => t.caseId === checkIn.caseId && t.stepKey === CHECK_IN_STEP_KEY && !isTaskClosed(t))) {
+        handleAddTask(checkIn).catch(err => console.error('Could not add the next check-in:', err));
+      }
+    }
+    if (limited && prev && prev.assignedTo !== updatedTask.assignedTo) {
+      setCases(prevCases => casesStillVisible(prevCases, nextTasks, currentUserId));
     }
     if (prev && shouldNotifyAssignment(prev.assignedTo, updatedTask.assignedTo, currentUserId)) {
       notifyAssignment('task', updatedTask.id);
     }
-  }, [repos, tasks, deadlines, pushActivity, currentUserId, rescheduleCaseFromSnapshot, notifyAssignment]);
+  }, [repos, tasks, deadlines, cases, limited, pushActivity, currentUserId, rescheduleCaseFromSnapshot, notifyAssignment, handleAddTask]);
 
   // Latest tasks, for callbacks that run later (an Undo toast) and must not
   // act on the tasks captured when they were created.
@@ -738,7 +784,8 @@ const AppShell: React.FC = () => {
     // Auto-assign to current user (first partner) if no owner provided
     const caseWithOwner: Case = {
       ...newCase,
-      caseOwner: newCase.caseOwner || currentUserId,
+      // A Member limited to their own cases can only open one they own (they can hand it over after).
+      caseOwner: limited ? currentUserId : newCase.caseOwner || currentUserId,
       caseNumber: newCase.caseNumber || generateCaseNumber(cases),
     };
     const tasksWithAssignee = newTasks.map(t => ({
@@ -796,7 +843,7 @@ const AppShell: React.FC = () => {
         notifyAssignment('task', tasksWithAssignee[i].id);
       }
     });
-  }, [repos, currentUserId, pushActivity, pushUsageEvent, cases, templates, notifyAssignment]);
+  }, [repos, currentUserId, limited, pushActivity, pushUsageEvent, cases, templates, notifyAssignment]);
 
   // --- Template Actions ---
   const handleAddTemplate = useCallback(async (template: WorkflowTemplate) => {
@@ -881,7 +928,10 @@ const AppShell: React.FC = () => {
       // Repository layer may not persist new optional fields — safe to ignore.
     })));
     const byId = new Map(updates.map(u => [u.after.id, u.after]));
-    setCases(prev => prev.map(c => byId.get(c.id) ?? c));
+    setCases(prev => {
+      const next = prev.map(c => byId.get(c.id) ?? c);
+      return limited ? casesStillVisible(next, tasks, currentUserId) : next;
+    });
     const newOwner = teamMembers.find(m => m.id === newOwnerId);
     const ownerName = newOwner?.name || 'team member';
     for (const { before } of updates) {
@@ -896,7 +946,7 @@ const AppShell: React.FC = () => {
       }
     }
     toast.success(updates.length === 1 ? `Case assigned to ${ownerName}` : `${updates.length} cases assigned to ${ownerName}`);
-  }, [cases, repos, teamMembers, pushActivity, currentUserId, notifyAssignment]);
+  }, [cases, tasks, limited, repos, teamMembers, pushActivity, currentUserId, notifyAssignment]);
 
   const handleAssignCase = useCallback(
     (caseId: string, newOwnerId: string, note?: string) => handleAssignCases([caseId], newOwnerId, note),
@@ -918,6 +968,10 @@ const AppShell: React.FC = () => {
         await Promise.all([
           ...doomedTasks.filter(t => t.caseId === caseId).map(t => repos.tasks.delete(t.id)),
           ...doomedDeadlines.filter(d => d.caseId === caseId).map(d => repos.deadlines.delete(d.id)),
+          ...infoRequests.items.filter(r => r.caseId === caseId).map(r => infoRequests.remove(r.id)),
+          ...ruleApplications.items.filter(a => a.caseId === caseId).map(a => ruleApplications.remove(a.id)),
+          // The client still holds the visa: keep the record, drop the link.
+          ...visaGrants.items.filter(g => g.caseId === caseId).map(g => visaGrants.save({ ...g, caseId: undefined })),
         ]);
         await repos.cases.delete(caseId);
         deleted.add(caseId);
@@ -931,7 +985,121 @@ const AppShell: React.FC = () => {
     const failed = ids.size - deleted.size;
     if (deleted.size > 0) toast.success(deleted.size === 1 ? 'Case deleted' : `${deleted.size} cases deleted`);
     if (failed > 0) toast.error(failed === 1 ? "Couldn't delete 1 case. Please try again." : `Couldn't delete ${failed} cases. Please try again.`);
-  }, [tasks, deadlines, repos]);
+  }, [tasks, deadlines, repos, infoRequests, ruleApplications, visaGrants]);
+
+  // --- After lodgement ---
+  // Each of these saves the record first and the case last, so a failure part-way leaves the case
+  // where it was and can simply be tried again. Errors are thrown for the form to show.
+
+  /** The Department has decided, so there's nothing left to check in about. */
+  const closeCheckIns = useCallback(async (caseId: string) => {
+    const open = tasksRef.current.filter(t => t.caseId === caseId && t.stepKey === CHECK_IN_STEP_KEY && !isTaskClosed(t));
+    if (open.length === 0) return;
+    const closed = open.map(t => withStatus(t, 'not_applicable', 'The Department has decided'));
+    await Promise.all(closed.map(t => repos.tasks.update(t)));
+    setTasks(prev => prev.map(t => closed.find(c => c.id === t.id) ?? t));
+  }, [repos]);
+
+  const afterLodgement = useMemo<AfterLodgementActions>(() => ({
+    onRecordRequest: async (caseItem, request, deadline) => {
+      await handleAddDeadline(deadline);
+      await infoRequests.save(request);
+      await handleUpdateCase({ ...caseItem, stage: 'info_requested' });
+      pushActivity({
+        type: 'info_requested', actorId: currentUserId, subjectId: caseItem.id,
+        summary: `The Department asked for more information on "${caseItem.title}". Reply due ${shortDate(deadline.dueDate)}.`,
+      });
+    },
+    onUpdateRequest: request => infoRequests.save(request),
+    onChangeReplyDate: async (request, dueOn) => {
+      const deadline = deadlines.find(d => d.id === request.deadlineId);
+      if (deadline) await handleUpdateDeadline({ ...deadline, dueDate: dueOn });
+      await infoRequests.save({ ...request, dueOn });
+    },
+    onReplySent: async (caseItem, request) => {
+      const deadline = deadlines.find(d => d.id === request.deadlineId);
+      if (deadline?.status === 'open') {
+        await handleUpdateDeadline({ ...deadline, status: 'met', resolvedAt: new Date().toISOString() });
+      }
+      await infoRequests.save({ ...request, replySentOn: toLocalISODate() });
+      const othersOpen = infoRequests.items.some(r => r.caseId === caseItem.id && r.id !== request.id && !r.replySentOn);
+      if (!othersOpen && caseItem.stage === 'info_requested') await handleUpdateCase({ ...caseItem, stage: 'lodged' });
+      pushActivity({
+        type: 'info_reply_sent', actorId: currentUserId, subjectId: caseItem.id,
+        summary: `Reply sent to the Department on "${caseItem.title}".`,
+      });
+    },
+    onGranted: async (caseItem, grant) => {
+      await visaGrants.save(grant);
+      await closeCheckIns(caseItem.id);
+      await handleUpdateCase({ ...caseItem, stage: 'closed', outcome: 'granted' });
+      pushActivity({
+        type: 'visa_granted', actorId: currentUserId, subjectId: caseItem.id,
+        summary: `Visa granted on "${caseItem.title}"${grant.expiresOn ? `, expires ${shortDate(grant.expiresOn)}` : ''}.`,
+      });
+    },
+    onRefused: async (caseItem, reviewDeadline, refusalTasks) => {
+      await handleAddDeadline(reviewDeadline);
+      await handleAddTasks(refusalTasks);
+      await closeCheckIns(caseItem.id);
+      await handleUpdateCase({ ...caseItem, stage: 'decision', outcome: 'refused' });
+      pushActivity({
+        type: 'visa_refused', actorId: currentUserId, subjectId: caseItem.id,
+        summary: `Visa refused on "${caseItem.title}". Last day to apply for review: ${shortDate(reviewDeadline.dueDate)}.`,
+      });
+    },
+    onUndoRefusal: async caseItem => {
+      const deadline = deadlines.find(d => d.caseId === caseItem.id && d.kind === 'review_application' && d.status === 'open');
+      if (deadline) {
+        await repos.deadlines.delete(deadline.id);
+        setDeadlines(prev => prev.filter(d => d.id !== deadline.id));
+      }
+      await handleUpdateCase({ ...caseItem, stage: 'lodged', outcome: undefined });
+    },
+    onStartCheckIns: handleAddTask,
+  }), [handleAddDeadline, handleUpdateDeadline, handleUpdateCase, handleAddTask, handleAddTasks, closeCheckIns, repos, infoRequests, visaGrants, deadlines, pushActivity, currentUserId]);
+
+  // --- Rule updates ---
+  const handleApplyRule = useCallback(async (rule: RuleChange, caseIds: string[]) => {
+    const chosen = cases.filter(c => caseIds.includes(c.id) && !ruleApplications.items.some(a => a.ruleChangeId === rule.id && a.caseId === c.id));
+    const today = toLocalISODate();
+    const appliedAt = new Date().toISOString();
+    let alreadyDone = false;
+    for (const c of chosen) {
+      const task = buildRuleTask(rule, c, today, uuidv4);
+      // Recorded first: if a colleague got here a moment ago, this fails and no second task is made.
+      const application = { id: `ra:${rule.id}:${c.id}`, ruleChangeId: rule.id, caseId: c.id, taskId: task.id, appliedAt };
+      try {
+        await ruleApplications.add(application);
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505') { alreadyDone = true; continue; }
+        throw err;
+      }
+      try {
+        await handleAddTask(task);
+      } catch (err) {
+        await ruleApplications.remove(application.id).catch(() => {});
+        throw err;
+      }
+      pushActivity({
+        type: 'rule_update_applied', actorId: currentUserId, subjectId: c.id,
+        summary: `Task "${task.title}" added to "${c.title}" from the rule update "${rule.title}".`,
+      });
+    }
+    if (alreadyDone) await refreshRecords();
+  }, [cases, ruleApplications, refreshRecords, handleAddTask, pushActivity, currentUserId]);
+
+  /** Takes the task back off each case. One that's already done stays, since the work happened. */
+  const handleUndoRule = useCallback(async (rule: RuleChange) => {
+    for (const a of ruleApplications.items.filter(x => x.ruleChangeId === rule.id)) {
+      const task = tasksRef.current.find(t => t.id === a.taskId);
+      if (task && !isTaskClosed(task)) {
+        await repos.tasks.delete(task.id);
+        setTasks(prev => prev.filter(t => t.id !== task.id));
+      }
+      await ruleApplications.remove(a.id);
+    }
+  }, [repos, ruleApplications]);
 
   // --- Client Actions ---
   const handleAddClient = useCallback(async (client: Client) => {
@@ -1125,6 +1293,17 @@ const AppShell: React.FC = () => {
                 onChangeCasePlan={handleChangeCasePlan}
                 onCompleteStage={handleCompleteStage}
                 onDeleteCase={id => handleDeleteCases([id])}
+                afterLodgement={afterLodgement}
+                limited={limited}
+              />
+            } />
+            <Route path="/rule-updates" element={
+              <RuleUpdates
+                cases={cases}
+                clients={clients}
+                templates={templates}
+                onApply={handleApplyRule}
+                onUndoApply={handleUndoRule}
               />
             } />
             <Route path="/templates" element={
@@ -1141,6 +1320,9 @@ const AppShell: React.FC = () => {
               <Settings
                 currentTheme={theme}
                 onThemeChange={handleThemeChange}
+                cases={cases}
+                clients={clients}
+                tasks={tasks}
               />
             } />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
@@ -1181,6 +1363,9 @@ interface CaseDetailsRouteProps {
   onChangeCasePlan: (change: PlanChangeResult) => Promise<void>;
   onCompleteStage: (caseId: string, stageName: string, updates: Task[]) => Promise<void>;
   onDeleteCase: (caseId: string) => Promise<void>;
+  afterLodgement: AfterLodgementActions;
+  /** The signed-in Member only sees their own cases, so a missing case may just be off limits. */
+  limited: boolean;
 }
 
 const CaseDetailsRoute: React.FC<CaseDetailsRouteProps> = (props) => {
@@ -1191,6 +1376,8 @@ const CaseDetailsRoute: React.FC<CaseDetailsRouteProps> = (props) => {
   const client = caseItem ? props.clients.find(cl => cl.id === caseItem.clientId) : undefined;
   const applicant = caseItem?.applicantId ? props.clients.find(cl => cl.id === caseItem.applicantId) : undefined;
   const template = caseItem ? props.templates.find(t => t.id === caseItem.templateId) : undefined;
+
+  if (props.limited && !caseItem) return <NoCaseAccess />;
 
   if (!caseItem || !client) {
     return <Navigate to="/cases" replace />;
@@ -1218,6 +1405,7 @@ const CaseDetailsRoute: React.FC<CaseDetailsRouteProps> = (props) => {
       onChangeCasePlan={props.onChangeCasePlan}
       onCompleteStage={props.onCompleteStage}
       onDeleteCase={props.onDeleteCase}
+      afterLodgement={props.afterLodgement}
       templates={props.templates}
       onBack={() => navigate('/cases')}
     />
@@ -1390,7 +1578,9 @@ const StorageGate: React.FC = () => {
         <VisaConfigProvider>
         <SidebarProvider>
         <EdieProvider>
-          <AppShell />
+          <PracticeRecordsProvider>
+            <AppShell />
+          </PracticeRecordsProvider>
         </EdieProvider>
         </SidebarProvider>
         </VisaConfigProvider>
@@ -1418,7 +1608,9 @@ const CloudAppGate: React.FC = () => {
         <VisaConfigProvider>
         <SidebarProvider>
         <EdieProvider>
-          <AppShell />
+          <PracticeRecordsProvider>
+            <AppShell />
+          </PracticeRecordsProvider>
         </EdieProvider>
         </SidebarProvider>
         </VisaConfigProvider>

@@ -198,6 +198,7 @@ export const PAGE_LABELS: Record<string, string> = {
   team_members: 'Team members',
   clients: 'Clients',
   visa_advisor: 'Visa Advisor',
+  rule_updates: 'Rule Updates',
   cases: 'Case Manager',
   case_details: 'a case',
   templates: 'Templates',
