@@ -5,6 +5,10 @@ Source: the "Usage, Plans and AI Costs" proposal (https://claude.ai/artifact/Syp
 (`case-usage-cost-calculator.html`, whose usage-tracker schema this plan adopts), and the Trello
 **Legal Concerns** list. Written against `origin/main` @ `afb24a9`.
 
+**Status:** U.1 to U.8 were built in PR #103 (U.8 is the test tool, `scripts/ai-eval/`), and tracking has
+been on since 7 Dec 2026. The admin console from Phase C is built too (`admin-console.md`). Plans, prices
+and payments aren't started.
+
 **Goal.** Know what every account uses and what it costs us, without holding any client details,
 so that plans and billing can be built on real numbers. Cut the AI bill before Google's
 introductory Gemini price ends on **31 Dec 2026**. Leave the codebase ready to switch AI model

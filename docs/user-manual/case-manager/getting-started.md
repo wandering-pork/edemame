@@ -10,7 +10,9 @@ In cloud mode, the Case Manager header shows a **My cases / All cases** toggle n
 and Admins, and to **My cases** for plain Members — since a Member typically only needs to see
 their own book, while an Owner or Admin usually needs the whole firm's view. Whichever you pick is
 remembered for the rest of your browser session. This toggle is hidden in local mode, where every
-case is by definition yours.
+case is by definition yours. If your firm limits Members to their own cases, a Member only ever sees
+the cases they own or have a task on, whichever option they pick (see
+[Which cases Members can see](../team/getting-started.md#which-cases-members-can-see)).
 
 ## Assigning a case owner
 
@@ -187,11 +189,6 @@ instead.
   it at the stage its tasks are at.
 - **Delete case**: owners and admins only.
 
-Everything that used to be in this menu now has one home elsewhere:
-- **Draft cover letter** and **Re-check eligibility** are skills in **Edie**.
-- **Overview** and **Document checklist** are tabs.
-- **Document Compressor**, **Run Crusher** and **820 Bundle Builder** are on the **Case files** tab.
-
 ## Landing on the Overview tab
 
 Every time you open a case, you land on the **Overview** tab: two rings (**Task progress** with the
@@ -205,7 +202,8 @@ Documents tab and the Document Checklist Generator tool.
 
 Every file attached to the case is on the **Case files** tab (the tab after **Tasks**), shown as a
 table with **Document Name**, **Document Type**, **Size** and **Uploaded** (date and time) columns.
-You can upload, preview, download and delete files there. Click the pencil (**Edit**) on a row to
+You can upload, preview, download and delete files there. PDFs and photos open in a new browser tab;
+Word files can only be downloaded. Click the pencil (**Edit**) on a row to
 change a file's **name** and **Document Type** — the other columns are read-only. Edamame keeps the
 file's extension when you rename it, and a file can't be given the same name as another file in the
 case. The **Case files** tab also has the
@@ -304,7 +302,10 @@ context. It doesn't see surnames, dates of birth, passport numbers or contact de
 
 You can ask it to:
 - Answer questions about visa requirements, processes, and timelines.
-- Draft correspondence or a document checklist for the client.
+- Say what an email or letter to the client should cover, or check a draft you paste in. Edie advises
+  on these but doesn't write them. It can draft a cover letter to the Department and a consultation
+  checklist (see
+  [What Edie will and won't help with](../edie/getting-started.md#what-edie-will-and-wont-help-with)).
 - Summarise the case's eligibility position or flag risks.
 - Explain how to use Edamame — it answers "how do I…" questions from this User Manual. On a case it
   has the Case Manager pages in full; for another part of Edamame it tells you which page to open and
@@ -315,16 +316,5 @@ using the tabs above the message list.
 
 ## Reporting a bug or requesting a feature from the chat
 
-If you describe something that doesn't match how Edamame is documented to work, or ask for a
-capability that doesn't exist yet, Edie will check whether it's already been reported. If it
-finds a match, it tells you and links the existing GitHub issue instead of creating a duplicate. If
-it's new, it drafts a GitHub issue and shows it in the chat with **Confirm** and **Cancel** buttons
-— nothing is filed until you click **Confirm**. Each conversation thread can file up to 3 issues
-this way (also capped at 5 per day per account, enforced server-side); after that, file further
-reports manually. This works in any Edie chat, on a case or on any other page.
-
-**Filing an issue posts it to the public `wandering-pork/edemame` GitHub repository** — visible to
-anyone on the internet. The draft card says so before you confirm; review the title and body for
-any client-identifying details first. The app also strips obvious patterns (emails, phone numbers,
-passport-number-like strings) before filing as a backstop, but this is not a substitute for
-checking the draft yourself.
+Tell Edie in any chat. See
+[Reporting a problem or asking for a feature](../edie/getting-started.md#reporting-a-problem-or-asking-for-a-feature).

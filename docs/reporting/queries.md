@@ -2,7 +2,8 @@
 
 The `reporting` schema (migration `supabase/migrations/20261207000200_reporting_views.sql`, Usage
 tracking U.6) is the admin console's step 1: plain SQL views over the server-written
-`platform_events` ledger (U.2) and the daily `usage_snapshots` (U.5). There is no UI for them yet.
+`platform_events` ledger (U.2) and the daily `usage_snapshots` (U.5). The admin console (`/admin`) covers the everyday
+questions; use these for anything it doesn't show.
 
 ## Where to run them
 

@@ -88,4 +88,4 @@ From there it walks through three steps:
   merged file — it always targets the DoHA 5 MB ceiling.
 - **820 bundle builder** — for Partner (820/801) cases specifically, builds one PDF per "aspect of
   the relationship" (financial, household, social, commitment, etc.) from documents already tagged
-  with that aspect in the Documents tab, auto-splitting any aspect whose evidence exceeds 5 MB.
+  with that aspect on the **Case files** tab, auto-splitting any aspect whose evidence exceeds 5 MB.

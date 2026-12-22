@@ -1,7 +1,8 @@
 # Deadlines
 
 A **Deadline** is an external, consequential date your firm doesn't control — a passport or visa
-expiry, an s56/s57 response window, nomination validity, an invitation window. This is different
+expiry, an s56/s57 response window, the last day to apply for a review, nomination validity, an
+invitation window. This is different
 from a **Task**, whose due date your firm sets and can move at any time. The **Deadlines** panel
 sits at the top of a case's **Tasks** tab.
 
@@ -33,6 +34,9 @@ If the client has a passport expiry date on file, it shows in the Deadlines pane
 labelled "auto-tracked from client passport" — you don't add it by hand, and it isn't a separate
 record you can delete. If you'd rather track it yourself (e.g. to add a note or resolve it), adding
 your own **Passport expiry** deadline for the case takes over from the auto-tracked one.
+
+The expiry of a client's current visa is tracked for you too, once the visa is recorded. See
+[Visa expiries](../clients/getting-started.md#visa-expiries).
 
 ## Resolving a deadline
 

@@ -3,6 +3,9 @@
 Source: `docs/edamame-gap-map.html` (Step 1), Figma "Core User Journeys" F0/F5/F6/F7, Trello "Configurable Task Due Date".
 Written 2026-09-24 against `main` @ `08b3a01`.
 
+**Status:** all built and live (PRs #59, #60 and #76). Kept for the reasoning; `CLAUDE.md` describes how it
+works now. Team features carried on in `step-1g-team-experience.md`.
+
 Step 1 has five pieces of work. They're listed in the order to build them. Each is one PR unless noted.
 
 | # | Work | Size (rough) | Depends on |

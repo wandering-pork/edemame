@@ -1,12 +1,20 @@
 # Pre-release security hardening
 
-**Status:** mostly built 22 Dec 2026 (items marked DONE). Still open: CAPTCHA and idle sign-out
+**Status:** mostly built and live since 22 Dec 2026 (PR #115; items marked DONE). Still open: CAPTCHA and idle sign-out
 (kept for just before launch, because they slow down testing), the privacy contact, a firm setting
 that requires two-step sign-in, `connect-src`, and the **(dashboard)** settings. Batch 1 (build-time Tailwind, app-wide security
 headers and CSP, dependency fixes) is done; see "Security headers (CSP)" in the root `CLAUDE.md`.
 
 Everything below came out of the security review on 8 Dec 2026. Items marked **(dashboard)** are
 a setting the owner changes by hand in Supabase or Vercel, not code.
+
+## Still to do by hand
+
+- Change the shared admin password, then move to individual admin logins: each admin turns on two-step
+  sign-in, then `ADMIN_EMAILS` is set in Vercel. Steps: https://trello.com/c/ty0gNNjA
+- Supabase Auth: minimum password length 12, leaked-password protection if the plan has it, and a shorter
+  JWT lifetime.
+- Try two-step sign-in with a real authenticator app. It has only been tested with a stand-in.
 
 ## Batch 2: accounts, abuse and input checks
 
@@ -60,7 +68,7 @@ a setting the owner changes by hand in Supabase or Vercel, not code.
 
 ## Found during the review, not security
 
-- The `documents` storage bucket allows `image/jpeg`, `image/png`, `image/webp` and
+- FIXED (PR #112). The `documents` storage bucket allows `image/jpeg`, `image/png`, `image/webp` and
   `application/pdf`, but Case Files accepts `.docx` (`src/lib/supportedFormats.ts`), so Word
   uploads fail in Cloud mode.
 - In Local mode, the document type picker on a fresh folder listed each type three times

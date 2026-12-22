@@ -15,8 +15,8 @@ The card asks three things:
 
 | # | Work | Size (rough) | Migration | Status |
 |---|------|--------------|-----------|--------|
-| OV.1 | Progress path + selected-stage panel (view only) | M · 2 days | No | Built (one PR with OV.2) |
-| OV.2 | "Mark stage complete" for the current stage, with confirm and undo | S · 1 day | No | Built (one PR with OV.1) |
+| OV.1 | Progress path + selected-stage panel (view only) | M · 2 days | No | Built (PR #95, with OV.2) |
+| OV.2 | "Mark stage complete" for the current stage, with confirm and undo | S · 1 day | No | Built (PR #95, with OV.1) |
 | OV.3 | Renaming from the card's screenshot | S · ½ day | No | Blocked on Decision 5 |
 
 Each row is one PR, shipped in order.

@@ -87,6 +87,11 @@ On a case, Edie sees only a short summary of the case: its title, visa type, sta
 document progress, the next task, and the applicant's first name. It doesn't see surnames, dates of
 birth, passport numbers or contact details.
 
+## Links in Edie's replies
+
+Only links to Edamame and GitHub can be clicked. Any other web address shows as plain text, so check it
+before you copy it into your browser.
+
 ## Message length
 
 A message to Edie can be up to 4,000 characters. If you type or paste more than that, a note under
@@ -117,8 +122,13 @@ _Stopped._, and you can send your next message straight away.
 
 ## Reporting a problem or asking for a feature
 
-In any Edie chat, describe something that doesn't work as documented, or a feature you'd like.
-Edie checks whether it's already been reported and links the existing GitHub issue if so; otherwise
-it drafts one for you to **Confirm** or **Cancel**. See
-[Reporting a bug or requesting a feature](../case-manager/getting-started.md#reporting-a-bug-or-requesting-a-feature-from-the-chat)
-for the limits, and note that filing posts to a **public** GitHub repository.
+In any Edie chat, describe something that doesn't work as documented, or a feature you'd like. Edie
+checks whether it's already been reported. If it has, Edie links the existing GitHub issue. If not, it
+drafts one and shows it in the chat with **Confirm** and **Cancel** buttons. Nothing is filed until you
+click **Confirm**. A draft can be confirmed for 24 hours; after that, ask Edie to draft it again.
+
+Each chat can file up to 3 issues, and each person up to 5 in 24 hours.
+
+**Filing an issue posts it to the public `wandering-pork/edemame` GitHub repository**, where anyone on the
+internet can read it. Check the title and text for client details before you confirm. Edamame also removes
+obvious emails, phone numbers and passport numbers, but it can miss some.

@@ -9,6 +9,10 @@ client or case data**. Since step 2 it does show **account holders** (the names 
 an Edamame account, and firm names), because "who signed up and who's active" is the point; the privacy
 policy (`/privacy`, "Usage records") says so.
 
+**Changed on 22 Dec 2026:** the console can also publish rule updates (`/admin/rules`, PR #114), and with
+`ADMIN_EMAILS` set each admin signs in with their own account and two-step sign-in, with an audit log
+(PR #115). The shared login described below only applies until then.
+
 ## What was built (step 1, simplified)
 
 The owner simplified the original design (kept below under "Later") to the smallest thing that's safe

@@ -55,7 +55,13 @@ Settings → Usage shows how many messages Edie declined in the last 30 days.
 
 ## Where is my data stored?
 
-Edamame in local mode doesn't store any case data in the browser — every client, case, task, and
+It depends on the storage you chose when you set up your account. **Settings → Storage Mode** shows
+which one you're using.
+
+**Cloud Storage:** your clients, cases, tasks and files are kept on Edamame's servers and shared with
+your firm. You can open them from any computer by signing in.
+
+**Local Storage:** Edamame doesn't store any case data in the browser — every client, case, task, and
 document is saved as a real file inside a folder on your computer that you link when you first set
 up the app (see **Settings → Data Storage**). This means you can point Edamame at a folder synced
 by Dropbox, OneDrive, or iCloud Drive and use it across multiple machines without a server. If the
@@ -64,9 +70,10 @@ data hasn't moved.
 
 ## Do I need to be online to use Edamame?
 
-You need an internet connection for AI features (task generation, passport scanning, eligibility
-checks, chat) since these call out to Gemini. Viewing and editing clients, cases, and tasks against
-your linked local folder does not require a live connection once the folder is linked.
+Yes. You need to be online to open Edamame and sign in, for everything in Cloud Storage, and for the
+AI features (task plans, passport scanning, eligibility checks and Edie). In Local Storage your
+clients, cases and files are read from and saved to your own folder, not sent to our servers, except
+for what you send to an AI feature.
 
 ## I forgot my password. How do I reset it?
 
@@ -121,11 +128,27 @@ you to the firm; it just makes an unrelated personal account.
 
 ## How do I sign out?
 
-Use **Sign Out** from the Account section in **Settings**, or the sign-out link in the sidebar.
-Signing out ends your session but does not delete or disconnect your linked local folder — signing
-back in and reconnecting the folder restores full access.
+Click **Log out** in **Settings → Account**, or **Sign Out** at the bottom of the sidebar. This signs
+out the device you're on only. To sign out everywhere, see "I lost a laptop or used a shared computer"
+above. In Local Storage, signing out doesn't delete or disconnect your folder — signing back in and
+reconnecting it restores full access.
 
 ## Which browsers are supported?
 
-Local-folder storage relies on the File System Access API, which is currently only available in
-Chromium-based browsers (Chrome, Edge). Other browsers can't link a local folder.
+Local Storage only works in Chrome and Edge, because other browsers can't link a folder on your
+computer. Cloud Storage doesn't have that limit.
+
+## What's in Settings?
+
+Open **Settings** at the bottom of the sidebar:
+
+- **Appearance**: light or dark.
+- **Data Storage** (Local Storage only): the linked folder, and **Change Folder**.
+- **Storage Mode**: switch between Local Storage and Cloud Storage.
+- **Firm** (Cloud Storage only): the firm's name, your role and job title, which cases Members can see,
+  and leaving the firm.
+- **Usage**: what you've used, including AI.
+- **Privacy**: what Edamame records about how the app is used, and the switch to turn it off.
+- **Account**: log out, sign out of all devices, and two-step sign-in.
+
+Document Types, Visa Types and Stages are on the separate **Configuration** page.

@@ -1,5 +1,10 @@
 # Edamame Legal Flow — MVP Feature Plan
 
+> **Kept for history. Don't rely on it.** This is the original plan, and much of it was built differently or
+> replaced: Local Storage now uses a folder on your computer, Cloud Storage and firms are built, and
+> passport scanning uses Gemini. For how things work today, see [README.md](README.md) and
+> [CLAUDE.md](CLAUDE.md).
+
 ## Context
 
 Edamame Legal Flow started as a **functional prototype** with no data persistence, no authentication, no document handling, and no database. The pitch deck (Slide 9) defines the MVP scope as three layers: **Business Layer**, **Intelligence Layer**, and **Client Layer**. This plan aligns to that scope.

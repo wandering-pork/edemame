@@ -7,7 +7,7 @@ case or client record.
 ## What is recorded
 
 - That you opened the app (once a day), which area you opened (for example Dashboard, Clients or
-  Templates — never which case or client), that a case was opened or closed, that a client was
+  Work Plans — never which case or client), that a case was opened or closed, that a client was
   added, and that you changed storage mode.
 - Each time an AI feature is used (Edie, eligibility checks, task plans, task suggestions,
   passport scans): which feature, which AI model answered, how much text it processed, whether it
